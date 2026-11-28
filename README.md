@@ -654,6 +654,13 @@ pair FAILs:
 - on a change of `nvidia_uvm.uvm_bar1_gate_trips` or `nvidia.nv_dynbar1_rm_p2p_refused`;
 - when it runs out of time (below).
 
+A `MISMATCH` names the transfer, the number of wrong 64-bit words and the first and last of them, each with the value
+read and the value expected, as in
+`load MISMATCH 512 words, first at byte 0x0: read 0xffffffffffffffff, expected 0x...; last at byte 0xff8: ...`.
+For `load` the value read is what the kernel got through the peer pointer: all ones points to peer reads that fail on
+the way. For `push`, `pull` and `store` it is what the destination holds: inside the copied range, the complement of
+the expected value is a word the transfer did not write.
+
 ### Time limits and hangs
 
 | Limit | Default | Override with |

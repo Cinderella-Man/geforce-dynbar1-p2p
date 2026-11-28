@@ -35,7 +35,10 @@
 // Output: one line per case and a last line "RESULT PASS|FAIL|NO_P2P BUS_A BUS_B ...", for PASS and FAIL with
 // "max-mib N cases C transfers T copied X GiB". FAIL when anything mismatches, any CUDA call fails, no case ran, or a
 // size up to 1 GiB had to be skipped for lack of free memory. Exit status: 0 PASS, 1 FAIL, 3 NO_P2P (nothing copied),
-// 4 timeout, 2 usage error or no usable GPU.
+// 4 timeout, 2 usage error or no usable GPU. A transfer that mismatches prints "<op> MISMATCH N words", for push, pull
+// and store with the mismatches of the host spot check, then the first and the last wrong word: its byte offset, the
+// value read and the value expected (for load, what X read through the peer pointer: all ones points to failed peer
+// reads; for the others, what Y's buffer holds: the complement inside [lo, hi) is a word the transfer did not write).
 //
 // Pattern and compare rules adapted from an earlier private test; new here: GPU-side fill and compare (several GiB
 // without host buffers), complement fill and guard bands, pull and SM load/store, more patterns, bandwidth, timeouts.
@@ -52,7 +55,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "2"
+#define VERSION "3"
 #define MIB (1ull << 20)
 #define SPOT_WORDS 512 // host spot check windows: 4 KiB
 #define CANARY_WORDS (2 * MIB / 8)
@@ -97,14 +100,23 @@ __global__ void k_fill(uint64_t *p, size_t n, size_t base, size_t lo, size_t hi,
 		p[i] = want_at(pt, seed, base + i, lo, hi);
 }
 
-// Counts the words of p[0, n) that differ from want_at; *first = lowest bad index.
+// The counters of k_verify: [0] words that differ, [1] lowest bad index (start ~0), [2] highest bad index (start 0).
+#define NCNT 3
+
+// Counts the words of p[0, n) that differ from want_at into cnt (NCNT). With seen (a buffer of n words on the GPU that
+// runs the kernel), each bad word goes to seen[i] as it was read: for p in a peer's memory a second read could return
+// something else.
 __global__ void k_verify(const uint64_t *p, size_t n, size_t lo, size_t hi, int pt, uint64_t seed,
-			 unsigned long long *bad, unsigned long long *first)
+			 unsigned long long *cnt, uint64_t *seen)
 {
 	for (size_t i = blockIdx.x * (size_t)blockDim.x + threadIdx.x; i < n; i += (size_t)gridDim.x * blockDim.x) {
-		if (p[i] != want_at(pt, seed, i, lo, hi)) {
-			atomicAdd(bad, 1ull);
-			atomicMin(first, (unsigned long long)i);
+		uint64_t v = p[i];
+		if (v != want_at(pt, seed, i, lo, hi)) {
+			atomicAdd(cnt, 1ull);
+			atomicMin(cnt + 1, (unsigned long long)i);
+			atomicMax(cnt + 2, (unsigned long long)i);
+			if (seen)
+				seen[i] = v;
 		}
 	}
 }
@@ -171,7 +183,7 @@ struct dev {
 	int ord;
 	CUdevice cu;
 	cudaStream_t s;
-	unsigned long long *cnt;  // device: [0] mismatches, [1] first bad word
+	unsigned long long *cnt;  // device: NCNT counters of k_verify
 	unsigned long long *hcnt; // pinned host copy of cnt
 	uint64_t *hspot;          // pinned host buffer for the spot check
 	uint64_t *canary;         // CANARY_WORDS on this GPU, pattern P_RANDOM with CANARY_SEED
@@ -320,20 +332,25 @@ static int fill(struct dev *d, uint64_t *p, size_t n, size_t base, size_t lo, si
 	return cerr(cudaGetLastError(), "fill kernel launch");
 }
 
-// Runs k_verify on d over p[0, n) (p may be a peer's memory). Returns the mismatches, ~0 on a CUDA error.
+// Runs k_verify on d over p[0, n) (p may be a peer's memory). Returns the mismatches, ~0 on a CUDA error; *first and
+// *last (if given) = lowest and highest bad index. seen: see k_verify (a buffer of n words on d, or NULL).
 static unsigned long long verify(struct dev *d, const uint64_t *p, size_t n, size_t lo, size_t hi, int pt,
-				 uint64_t seed, unsigned long long *first)
+				 uint64_t seed, unsigned long long *first, unsigned long long *last = NULL,
+				 uint64_t *seen = NULL)
 {
 	d->hcnt[0] = 0;
 	d->hcnt[1] = ~0ull;
-	if (use(d) || cerr(cudaMemcpyAsync(d->cnt, d->hcnt, 16, cudaMemcpyHostToDevice, d->s), "reset counters"))
+	d->hcnt[2] = 0;
+	if (use(d) || cerr(cudaMemcpyAsync(d->cnt, d->hcnt, NCNT * 8, cudaMemcpyHostToDevice, d->s), "reset counters"))
 		return ~0ull;
-	k_verify<<<1024, 256, 0, d->s>>>(p, n, lo, hi, pt, seed, d->cnt, d->cnt + 1);
+	k_verify<<<1024, 256, 0, d->s>>>(p, n, lo, hi, pt, seed, d->cnt, seen);
 	if (cerr(cudaGetLastError(), "compare kernel launch") ||
-	    cerr(cudaMemcpyAsync(d->hcnt, d->cnt, 16, cudaMemcpyDeviceToHost, d->s), "read counters") ||
+	    cerr(cudaMemcpyAsync(d->hcnt, d->cnt, NCNT * 8, cudaMemcpyDeviceToHost, d->s), "read counters") ||
 	    swait(d, "compare"))
 		return ~0ull;
 	*first = d->hcnt[1];
+	if (last)
+		*last = d->hcnt[2];
 	return d->hcnt[0];
 }
 
@@ -356,6 +373,17 @@ static unsigned long long spot(struct dev *d, const uint64_t *p, size_t n, size_
 			bad += d->hspot[i] != want_at(pt, seed, st + i, lo, hi);
 	}
 	return bad;
+}
+
+// Prints "<what> at byte 0x..: read 0x.., expected 0x.." for word w of p, a buffer on d, read on the host.
+static void show_word(const char *what, struct dev *d, const uint64_t *p, unsigned long long w, size_t lo, size_t hi,
+		      int pt, uint64_t seed)
+{
+	if (use(d) || cerr(cudaMemcpyAsync(d->hspot, p + w, 8, cudaMemcpyDeviceToHost, d->s), "read a wrong word") ||
+	    swait(d, "read a wrong word"))
+		return;
+	printf("%s at byte 0x%llx: read 0x%016" PRIx64 ", expected 0x%016" PRIx64, what, w * 8, d->hspot[0],
+	       want_at(pt, seed, w, lo, hi));
 }
 
 // The pattern kernels against the host, on one GPU: every pattern over 1 MiB + 8 bytes with guard bands, then one
@@ -413,16 +441,17 @@ static int kernel_selfcheck(struct dev *d)
 static void one_op(int op, struct dev *X, struct buf *xb, struct dev *Y, struct buf *yb, size_t n, size_t lo, size_t hi,
 		   int pt, uint64_t seed)
 {
-	unsigned long long first = 0, bad, sbad = 0;
+	unsigned long long first = 0, last = 0, bad, sbad = 0;
 	char what[64];
 	double t0;
 	snprintf(what, sizeof what, "%s %s->%s", OP_NAME[op], X->bus, Y->bus);
 	if (op == OP_LOAD) {
-		// Y holds the expected contents; X reads them through the peer pointer
+		// Y holds the expected contents; X reads them through the peer pointer. A wrong word as X read it goes to the
+		// same index of xb (X's own buffer, not used by load).
 		if (fill(Y, yb->p, n, 0, lo, hi, pt, seed) || swait(Y, "fill"))
 			return;
 		t0 = now();
-		bad = verify(X, yb->p, n, lo, hi, pt, seed, &first);
+		bad = verify(X, yb->p, n, lo, hi, pt, seed, &first, &last, xb->p);
 	} else {
 		if ((op != OP_STORE && (fill(X, xb->p, n, 0, 0, n, pt, seed) || swait(X, "fill source"))) ||
 		    fill(Y, yb->p, n, 0, 0, 0, pt, seed) || swait(Y, "fill destination"))
@@ -438,7 +467,7 @@ static void one_op(int op, struct dev *X, struct buf *xb, struct dev *Y, struct 
 			    swait(S, what))
 				return;
 		}
-		bad = verify(Y, yb->p, n, lo, hi, pt, seed, &first);
+		bad = verify(Y, yb->p, n, lo, hi, pt, seed, &first, &last);
 		if (bad != ~0ull)
 			sbad = spot(Y, yb->p, n, lo, hi, pt, seed);
 	}
@@ -446,8 +475,18 @@ static void one_op(int op, struct dev *X, struct buf *xb, struct dev *Y, struct 
 		return;
 	if (bad || sbad) {
 		failed = 1;
-		printf(" %s MISMATCH %llu words (host spot check %llu), first at byte 0x%llx", OP_NAME[op], bad, sbad,
-		       first * 8);
+		// load has no host spot check: Y's buffer is not written, only read by X
+		printf(" %s MISMATCH %llu words", OP_NAME[op], bad);
+		if (op != OP_LOAD)
+			printf(" (host spot check %llu)", sbad);
+		if (bad) {
+			// the wrong words as the compare read them: for load from xb on X, else from Y's buffer
+			struct dev *R = op == OP_LOAD ? X : Y;
+			const uint64_t *p = op == OP_LOAD ? xb->p : yb->p;
+			show_word(", first", R, p, first, lo, hi, pt, seed);
+			if (last != first)
+				show_word("; last", R, p, last, lo, hi, pt, seed);
+		}
 	} else {
 		printf(" %s ok %.1f ms", OP_NAME[op], (now() - t0) * 1e3);
 	}
@@ -706,8 +745,8 @@ int main(int argc, char **argv)
 		if (use(d) || cerr(cudaFree(0), "context") ||
 		    cerr(cudaGetDeviceProperties(&p, d->ord), "cudaGetDeviceProperties") ||
 		    cerr(cudaStreamCreateWithFlags(&d->s, cudaStreamNonBlocking), "cudaStreamCreate") ||
-		    cerr(cudaMalloc((void **)&d->cnt, 16), "cudaMalloc") ||
-		    cerr(cudaMallocHost((void **)&d->hcnt, 16), "cudaMallocHost") ||
+		    cerr(cudaMalloc((void **)&d->cnt, NCNT * 8), "cudaMalloc") ||
+		    cerr(cudaMallocHost((void **)&d->hcnt, NCNT * 8), "cudaMallocHost") ||
 		    cerr(cudaMallocHost((void **)&d->hspot, SPOT_WORDS * 8), "cudaMallocHost") ||
 		    derr(p_cuDeviceGet(&d->cu, d->ord), "cuDeviceGet") || cerr(cudaMemGetInfo(&fr, &tot), "cudaMemGetInfo"))
 			return 2;
