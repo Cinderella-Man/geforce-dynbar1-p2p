@@ -17,8 +17,9 @@
 #
 # How the scripts see the fake tree: they run as copies in $WORK/src in which only these paths are rewritten to
 # $WORK/fake/...: /sys/, /proc/driver/nvidia/, /proc/cmdline, /proc/cpuinfo, /lib/modules/, /lib/firmware,
-# /var/lib/geforce-dynbar1-p2p, /var/backups/, /etc/geforce-bar1-resize.conf, /run/modprobe.d and /usr/local/cuda
-# (checked by reversing it); the fake /proc/cpuinfo is a Xeon E5 v4 (the tested platform) unless a case sets one.
+# /var/lib/geforce-dynbar1-p2p, /var/backups/, /etc/geforce-bar1-resize.conf, /run/modprobe.d, /usr/local/cuda and the
+# five depmod.d directories (checked by reversing it); the fake /proc/cpuinfo is a Xeon E5 v4 (the tested platform)
+# unless a case sets one.
 # $WORK/bin comes first in PATH: `id -u` prints 0, nvidia-smi, modprobe, modinfo, dmesg, lspci, lsmod, udevadm, rmmod,
 # insmod and geforce-bar1-resize are stand-ins. insmod, rmmod and modprobe (loading) keep /sys/module up to date; a
 # module's insmod appends $FAKE/klog-<module> (if there is one) to the kernel log; udevadm calls go to $FAKE/udev.
@@ -32,7 +33,7 @@ REAL_PATH=$PATH REAL_ID=$(type -P id) REAL_UNAME=$(type -P uname)
 for t in sed awk diff sha256sum; do command -v "$t" >/dev/null || { echo "tests/contrib/run.sh needs $t" >&2; exit 2; }; done
 OWN_WORK=0
 if [ -z "${WORK:-}" ]; then WORK=$(mktemp -d "${TMPDIR:-/tmp}/p2p-contrib-tests.XXXXXX") && OWN_WORK=1 || exit 2; fi
-[[ $WORK != *[\|\&\\]* ]] || { echo "WORK must not contain | & or \\" >&2; exit 2; }
+[[ $WORK != *[\|\&\\#]* ]] || { echo "WORK must not contain | & # or \\" >&2; exit 2; }
 if [ "$OWN_WORK" = 0 ] && [ -e "$WORK" ]; then
   [ -e "$WORK/.standins" ] || [ -z "$(ls -A "$WORK")" ] || { echo "$WORK exists and is not an earlier run; not wiping it" >&2; exit 2; }
   rm -rf "${WORK:?}"/* "$WORK/.standins"
@@ -44,8 +45,11 @@ export FAKE GBR_CONF=$FAKE/etc/geforce-bar1-resize.conf
 
 # --- copies with only the system paths substituted ---------------------------------------------------------------------
 PATHS=(/sys/ /proc/driver/nvidia/ /proc/cmdline /proc/cpuinfo /lib/modules/ /lib/firmware /var/lib/geforce-dynbar1-p2p /var/backups/ /etc/geforce-bar1-resize.conf /run/modprobe.d /usr/local/cuda)
-subst() { local a=() p; for p in "${PATHS[@]}"; do a+=(-e "s|$p|$FAKE$p|g"); done; sed "${a[@]}" "$1"; }
-unsubst() { local a=() p; for p in "${PATHS[@]}"; do a+=(-e "s|$FAKE$p|$p|g"); done; sed "${a[@]}" "$1"; }
+# the depmod.d directories in one expression: /lib/depmod.d is also the end of /usr/lib/depmod.d and
+# /usr/local/lib/depmod.d
+DMD='(/etc|/run|/usr/local/lib|/usr/lib|/lib)/depmod\.d'
+subst() { local a=() p; for p in "${PATHS[@]}"; do a+=(-e "s|$p|$FAKE$p|g"); done; sed "${a[@]}" "$1" | sed -E "s#$DMD#$FAKE\\1/depmod.d#g"; }
+unsubst() { local a=() p; for p in "${PATHS[@]}"; do a+=(-e "s|$FAKE$p|$p|g"); done; sed "${a[@]}" "$1" | sed -E "s#$FAKE$DMD#\\1/depmod.d#g"; }
 mkdir -p "$SRC"
 cp -r "$PUB/contrib" "$SRC/"
 rm -f "$SRC/contrib/integrity/p2p-integrity"
@@ -1159,6 +1163,30 @@ c28() {
   check "  the report's CPU line from /proc/cpuinfo" out_has "^CPU: 11th Gen Intel\(R\) Core\(TM\) i7-11700K @ 3.60GHz; board: "
 }
 run_case 28-intel-client-cpu "pairs on two root ports of an Intel client CPU refused (TNS), not below one switch: verdict, check, --integrity" c28
+
+c29() {
+  # depmod reads the kernel field as a regular expression: Debian's 6.12.115+deb13.1-amd64 as it is never matches
+  # itself (+ is "one or more"), so the override did nothing (noon-at-cgn/geforce-dynbar1-p2p#3)
+  cfg "" ""
+  lib 'KVER=6.12.115+deb13.1-amd64; k=$(depmod_kver); echo "$k"; kver_matches "$k" && echo applies
+    kver_matches "$KVER" || echo "bare version misses"; KVER=6.12.115+deb13.1-amd64-rt; kver_matches "$k" || echo "not another kernel"'
+  check "depmod_kver: anchored, . and + in brackets; the bare version misses itself" eq "$(tr '\n' '|' <"$CDIR/out")" \
+    '^6[.]12[.]115[+]deb13[.]1-amd64$|applies|bare version misses|not another kernel|'
+  lib 'KVER="6.1 x"; depmod_kver || echo refused; KVER="6.1\\x"; depmod_kver || echo refused'
+  check "depmod_kver: a blank or a backslash cannot be written" eq "$(tr '\n' '|' <"$CDIR/out")" "refused|refused|"
+  card $A 2206; card $B 2206; stock_loaded "$PD2"; cfg "$A $B" ""
+  sh_ p2p-install.sh --dry-run
+  check "p2p-install.sh writes the anchored kernel field" out_has '^    override nvidia \^stand-in\$ updates/p2p$'
+  check "  for each module" eq "$(grep -c '^    override nvidia[-a-z]* \^stand-in\$ updates/p2p$' "$CDIR/out")" 4
+  mkdir -p "$FAKE/etc/depmod.d"
+  printf 'override nvidia stand-in updates/p2p\noverride nvidia-drm ^stand-in$ updates/p2p\n' >"$FAKE/etc/depmod.d/p2p.conf"
+  sh_ p2p-install.sh --dry-run
+  check "an earlier install's lines for this kernel (bare or anchored): accepted" eq "$RC/$(grep -c '^ABORT' "$CDIR/out")" 0/0
+  echo "override nvidia-uvm other-kernel updates/p2p" >>"$FAKE/etc/depmod.d/p2p.conf"
+  sh_ p2p-install.sh --dry-run
+  check "a line for another kernel: refused" out_has "^ABORT: .*/etc/depmod.d/p2p.conf has override lines for another kernel"
+}
+run_case 29-depmod-kernel-field "p2p-install.sh: the override's kernel field is a regular expression that matches this kernel only" c29
 
 c10() {
   card $A 2206; card $B 2206; card $C 2206

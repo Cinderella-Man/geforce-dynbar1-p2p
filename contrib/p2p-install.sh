@@ -36,7 +36,11 @@ $other"
 for d in /lib/modules/*/"$SUBDIR"; do
   [ -e "$d" ] && [ "$d" != "$DEST" ] && die "$d exists for another kernel; run p2p-fallback.sh for that kernel first"
 done
-if [ -e "$DEPMOD_CONF" ] && grep -E '^[[:space:]]*override' "$DEPMOD_CONF" | grep -vqE "[[:space:]]${KVER}[[:space:]]"; then
+if ! kre=$(depmod_kver) || ! kver_matches "$kre"; then
+  die "kernel version '$KVER': a depmod.d override cannot name it alone (it has a blank, \\, [, ] or ^)"
+fi
+# this kernel's lines: the kernel field written below, or the bare kernel version an earlier install wrote
+if [ -e "$DEPMOD_CONF" ] && awk -v a="$KVER" -v b="$kre" '$1 == "override" && $3 != a && $3 != b { f = 1 } END { exit !f }' "$DEPMOD_CONF"; then
   die "$DEPMOD_CONF has override lines for another kernel; run p2p-fallback.sh for that kernel first"
 fi
 if command -v lsinitramfs >/dev/null; then initrd=$(lsinitramfs "/boot/initrd.img-$KVER" 2>/dev/null)
@@ -66,9 +70,10 @@ for m in "${MODS[@]}"; do run install -D -m 0644 "$OUT/$m.ko" "$DEST/$m.ko"; don
 run install -m 0644 "$OUT/SHA256SUMS" "$DEST/SHA256SUMS"
 [ "$DRY" = 1 ] || verify_ko "$DEST" >/dev/null
 depmod_text="# Written by p2p-install.sh. Kernel $KVER only: load the patched NVIDIA modules from $SUBDIR.
-# Names must be the file names (with dashes). Remove with p2p-fallback.sh --yes."
+# Names must be the file names (with dashes). The kernel field is a regular expression ([.] and [+] are the characters
+# themselves). Remove with p2p-fallback.sh --yes."
 for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm nvidia-peermem; do
-  [ -f "$OUT/$m.ko" ] && depmod_text+=$'\n'"override $m $KVER $SUBDIR"
+  [ -f "$OUT/$m.ko" ] && depmod_text+=$'\n'"override $m $kre $SUBDIR"
 done
 p2p_text="# Written by p2p-install.sh. The per-device line (RMForceStaticBar1=0; RMDynBar1P2PEnable=1 for an opt-in card, =0 for P2P off)
 # stays in its own file; no global NVreg_RegistryDwords. Remove with p2p-fallback.sh --yes.

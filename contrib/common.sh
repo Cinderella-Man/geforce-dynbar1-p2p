@@ -315,6 +315,19 @@ resolution() {
   done
 }
 
+# The kernel field of a depmod.d override line is *, or a POSIX extended regular expression that depmod looks for
+# anywhere in the kernel version (cfg_kernel_matches in kmod's tools/depmod.c, kmod 12 to 34). kver_matches <field>:
+# depmod applies the line to $KVER (bash's =~ uses the same regcomp and regexec).
+kver_matches() { [ "$1" = '*' ] || [[ $KVER =~ $1 ]]; }
+# depmod_kver: the kernel field for $KVER alone: anchored, and each character that a regular expression reads as an
+# operator in brackets. Written as it is, the + of a kernel like 6.12.115+deb13.1-amd64 (Debian) reads as "one or more",
+# so the line never applies; a backslash does not help, depmod drops it when it reads the file (freadline_wrapped in
+# kmod's shared/util.c). Fails for a kernel version with a blank, \, [, ] or ^.
+depmod_kver() {
+  case $KVER in *[[:space:]\\\[\]^]*) return 1 ;; esac
+  printf '^%s$\n' "$(sed 's/[.+*?(){}|$]/[&]/g' <<<"$KVER")"
+}
+
 # The per-device string modprobe passes at the next load of nvidia (the last such option wins), and the one the
 # running driver uses (empty when nvidia is not loaded).
 boot_pd() { modprobe -c 2>/dev/null | awk '$1 == "options" && $2 == "nvidia"' | grep -o 'NVreg_RegistryDwordsPerDevice=[^ ]*' | tail -1; }
