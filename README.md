@@ -420,7 +420,8 @@ The installer:
    `/etc/modprobe.d/zz-nvidia-p2p.conf`,
 4. runs `depmod`.
 
-Stock modules stay in place; other kernels boot stock. The installer refuses if the initramfs holds nvidia.
+Stock modules stay in place; other kernels boot stock. The installer refuses if the initramfs holds nvidia, or if a
+`depmod.d` file read after `p2p.conf` overrides one of the modules for this kernel (the last `override` read wins).
 
 ### Fallback to stock
 

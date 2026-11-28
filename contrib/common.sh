@@ -327,6 +327,82 @@ depmod_kver() {
   case $KVER in *[[:space:]\\\[\]^]*) return 1 ;; esac
   printf '^%s$\n' "$(sed 's/[.+*?(){}|$]/[&]/g' <<<"$KVER")"
 }
+# The modules p2p-install.sh writes an override line for, by file name: depmod compares <subdirectory>/<name> with the
+# module's path without its extension, so nvidia_drm would not name nvidia-drm.ko.
+DEPMOD_MODS=(nvidia nvidia-modeset nvidia-drm nvidia-uvm nvidia-peermem)
+# Where depmod reads its configuration, highest precedence first: depmod.d(5), SYNOPSIS; default_cfg_paths in kmod's
+# tools/depmod.c (kmod 32 to 34; kmod 29 to 31 do not read /usr/lib/depmod.d unless /lib is a link to /usr/lib).
+DEPMOD_DIRS=(/etc/depmod.d /run/depmod.d /usr/local/lib/depmod.d /usr/lib/depmod.d /lib/depmod.d)
+# depmod_files: the files depmod reads, in the order it reads them, with $DEPMOD_CONF in its place even before it
+# exists. depmod.d(5), CONFIGURATION DIRECTORIES AND PRECEDENCE: all files are sorted by name regardless of their
+# directory, and a file whose name was loaded from an earlier directory is ignored. In tools/depmod.c (cfg_files_list,
+# cfg_files_filter_out, cfg_files_insert_sorted): names ending in .conf, not starting with a dot, no directories; the
+# sort is strcmp, so byte order.
+depmod_files() {
+  local d f n
+  local -A seen=(["${DEPMOD_CONF##*/}"]=1)
+  {
+    printf '%s\t%s\n' "${DEPMOD_CONF##*/}" "$DEPMOD_CONF"
+    for d in "${DEPMOD_DIRS[@]}"; do
+      for f in "$d"/?*.conf; do
+        n=${f##*/}
+        if [ -e "$f" ] && [ ! -d "$f" ] && [ -z "${seen[$n]:-}" ]; then
+          seen[$n]=1
+          printf '%s\t%s\n' "$n" "$f"
+        fi
+      done
+    done
+  } | LC_ALL=C sort -t "$(printf '\t')" -k1,1 | cut -f2-
+}
+# depmod_overrides: "<file> <line> <module> <kernel field> <subdirectory>" (tab-separated) for each override line of
+# depmod_files, in the order depmod reads them; <line> is where the line starts. Read as depmod reads it
+# (freadline_wrapped in kmod's shared/util.c, cfg_file_parse in tools/depmod.c): a backslash drops itself and keeps the
+# next character, at the end of a line it joins the next one; a line starting with # is a comment; blanks and tabs
+# separate the words.
+depmod_overrides() {
+  local f fs=()
+  while IFS= read -r f; do [ -r "$f" ] && fs+=("$f"); done < <(depmod_files)
+  [ ${#fs[@]} -gt 0 ] || return 0
+  awk '
+    function emit(l, f, at,   n, w) {
+      if (l == "" || substr(l, 1, 1) == "#") return
+      sub(/^[ \t]+/, "", l)
+      n = split(l, w, /[ \t]+/)
+      if (w[1] == "override" && n >= 4 && w[4] != "") print f "\t" at "\t" w[2] "\t" w[3] "\t" w[4]
+    }
+    FNR == 1 { if (cont) emit(buf, file, start); cont = 0; buf = "" }
+    {
+      if (!cont) { start = FNR; file = FILENAME }
+      s = $0; m = length(s); out = ""; cont = 0
+      for (i = 1; i <= m; i++) {
+        c = substr(s, i, 1)
+        if (c != "\\") { out = out c; continue }
+        if (i == m) { cont = 1; break }
+        i++; out = out substr(s, i, 1)
+      }
+      buf = buf out
+      if (!cont) { emit(buf, file, start); buf = "" }
+    }
+    END { if (cont) emit(buf, file, start) }
+  ' "${fs[@]}"
+}
+# depmod_conflicts: "<file>:<line>: override <module> <kernel field> <subdirectory>" for each override line that wins
+# over p2p-install.sh's own: in a file depmod reads after $DEPMOD_CONF, for one of DEPMOD_MODS and $KVER, naming
+# another subdirectory than $SUBDIR. depmod keeps its overrides newest first, and the first one that names the path of
+# either of two modules of the same name decides (cfg_override_add and depmod_module_is_higher_priority in
+# tools/depmod.c): the last override read wins, and search lines are looked at only after the overrides.
+depmod_conflicts() {
+  local f n m k s past=0
+  local -A late=()
+  while IFS= read -r f; do
+    [ "$past" = 0 ] || late[$f]=1
+    [ "$f" != "$DEPMOD_CONF" ] || past=1
+  done < <(depmod_files)
+  while IFS=$'\t' read -r f n m k s; do
+    [ -n "${late[$f]:-}" ] && [ "$s" != "$SUBDIR" ] && [[ " ${DEPMOD_MODS[*]} " == *" $m "* ]] && kver_matches "$k" &&
+      echo "$f:$n: override $m $k $s"
+  done < <(depmod_overrides)
+}
 
 # The per-device string modprobe passes at the next load of nvidia (the last such option wins), and the one the
 # running driver uses (empty when nvidia is not loaded).

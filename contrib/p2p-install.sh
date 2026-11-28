@@ -4,7 +4,8 @@
 #   GSP firmware of 615.71.09 is where the boot finds it (/lib/firmware/nvidia/615.71.09/, or firmware_class.path=
 #   on the kernel command line).
 # - Keeps the stock modules where they are: /etc/depmod.d/p2p.conf overrides the five module names for $KVER only,
-#   so another kernel still loads its own stock modules, and p2p-fallback.sh returns to stock in one command.
+#   so another kernel still loads its own stock modules, and p2p-fallback.sh returns to stock in one command. Refuses
+#   when a depmod.d file read after p2p.conf overrides one of these modules for $KVER (the last override read wins).
 # - Writes /etc/modprobe.d/zz-nvidia-p2p.conf with the options below; the per-card RMForceStaticBar1=0 line from
 #   geforce-bar1-resize stays where it is and must already be in place.
 # - Backs up what it replaces into /var/backups/p2p-modules/<time>/ (RESTORE.txt). Loads and unloads nothing.
@@ -28,6 +29,12 @@ stock=$(stock_dir)
 [ -n "$stock" ] || die "no stock nvidia module for $KVER outside $SUBDIR: there would be no fallback"
 echo "stock fallback: $stock"
 per_device_configured || die "fix the per-device line in modprobe.d first: zz-geforce-bar1-resize.conf of geforce-bar1-resize (p2p-enable.sh sets driver_option=on and, for opt-in chips, RMDynBar1P2PEnable=1 per card), or zz-nvidia-static-bar1.conf of an older 3080-20gb-rebar install"
+late=$(depmod_conflicts)
+[ -z "$late" ] || die "these depmod.d lines are read after $DEPMOD_CONF and override the same modules for $KVER; the last
+override read wins (depmod.d(5)), so depmod would keep their modules instead of $SUBDIR:
+$late
+Remove them, or move them to a file whose name sorts before ${DEPMOD_CONF##*/} (a file in /etc/depmod.d replaces one of the
+same name in /run, /usr/local/lib, /usr/lib or /lib/depmod.d). Nothing changed."
 other=$(find /etc/modprobe.d /run/modprobe.d /usr/local/lib/modprobe.d /usr/lib/modprobe.d /lib/modprobe.d -maxdepth 1 \
           -name '*.conf' ! -path "$P2P_CONF" 2>/dev/null | sort -u |
         xargs -r grep -HnE 'NVreg_RegistryDwords=|NVreg_EnableResizableBar|uvm_disable_hmm|^[[:space:]]*(install|remove)[[:space:]]+nvidia')
@@ -72,7 +79,7 @@ run install -m 0644 "$OUT/SHA256SUMS" "$DEST/SHA256SUMS"
 depmod_text="# Written by p2p-install.sh. Kernel $KVER only: load the patched NVIDIA modules from $SUBDIR.
 # Names must be the file names (with dashes). The kernel field is a regular expression ([.] and [+] are the characters
 # themselves). Remove with p2p-fallback.sh --yes."
-for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm nvidia-peermem; do
+for m in "${DEPMOD_MODS[@]}"; do
   [ -f "$OUT/$m.ko" ] && depmod_text+=$'\n'"override $m $kre $SUBDIR"
 done
 p2p_text="# Written by p2p-install.sh. The per-device line (RMForceStaticBar1=0; RMDynBar1P2PEnable=1 for an opt-in card, =0 for P2P off)

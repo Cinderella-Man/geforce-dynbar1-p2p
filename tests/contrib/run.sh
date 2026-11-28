@@ -1188,6 +1188,43 @@ c29() {
 }
 run_case 29-depmod-kernel-field "p2p-install.sh: the override's kernel field is a regular expression that matches this kernel only" c29
 
+c30() {
+  # depmod reads the depmod.d files sorted by name across the directories (an earlier directory's file of a name hides
+  # a later one), and the last override read for a module wins
+  cfg "" ""
+  local E=$FAKE/etc/depmod.d R=$FAKE/run/depmod.d U=$FAKE/usr/lib/depmod.d L=$FAKE/lib/depmod.d
+  mkdir -p "$E" "$R" "$U/dir.conf" "$L"
+  : >"$E/b.conf"; : >"$R/a.conf"; : >"$R/b.conf"; : >"$U/c.conf"; : >"$U/.hidden.conf"; : >"$U/x.txt"; : >"$L/p2p.conf"; : >"$L/0.conf"
+  lib depmod_files
+  check "depmod_files: by name across the directories, a name taken by an earlier directory skipped, p2p.conf in place" \
+    eq "$(tr '\n' '|' <"$CDIR/out")" "$L/0.conf|$R/a.conf|$E/b.conf|$U/c.conf|$E/p2p.conf|"
+  rm -rf "$E" "$R" "$U" "$L"; mkdir -p "$E" "$U"
+  printf '# override nvidia * updates/dkms\noverride nvidia \\\n  * updates/dkms\n\toverride  nvidia-drm\tstand-in updates/dkms extra\noverride nvidia-uvm\n' >"$U/zz-dkms.conf"
+  lib depmod_overrides
+  check "depmod_overrides: comment, continued line (at its first line), blanks and tabs, short line" \
+    eq "$(tr '\t\n' ' |' <"$CDIR/out")" "$U/zz-dkms.conf 2 nvidia * updates/dkms|$U/zz-dkms.conf 4 nvidia-drm stand-in updates/dkms|"
+  card $A 2206; card $B 2206; stock_loaded "$PD2"; cfg "$A $B" ""
+  sh_ p2p-install.sh --dry-run
+  check "p2p-install.sh refuses overrides read after p2p.conf" \
+    out_has "^ABORT: these depmod.d lines are read after .*/etc/depmod.d/p2p.conf and override the same modules for stand-in; the last\$"
+  check "  naming file and line" out_has "^$U/zz-dkms.conf:2: override nvidia \* updates/dkms\$"
+  check "  each of them" out_has "^$U/zz-dkms.conf:4: override nvidia-drm stand-in updates/dkms\$"
+  check "  before any change" test ! -e "$FAKE/var/backups/p2p-modules"
+  echo "override nvidia-drm stand-in updates/p2p" >"$E/zz-dkms.conf"
+  sh_ p2p-install.sh --dry-run
+  check "a file of that name in /etc/depmod.d hides it (its own line names updates/p2p): accepted" eq "$RC/$(grep -c '^ABORT' "$CDIR/out")" 0/0
+  rm "$E/zz-dkms.conf" "$U/zz-dkms.conf"
+  echo "override nvidia * updates/dkms" >"$U/50-dkms.conf"
+  printf 'override nvidia other-kernel updates/dkms\noverride nvidia_drm * updates/dkms\noverride nvidia-uvm stand-in-rt updates/dkms\n' >"$U/zz-other.conf"
+  sh_ p2p-install.sh --dry-run
+  check "a file read before p2p.conf, another kernel, a name with _: accepted" eq "$RC/$(grep -c '^ABORT' "$CDIR/out")" 0/0
+  mkdir -p "$FAKE/run/depmod.d"; echo "override nvidia-uvm stand-.* updates/dkms" >"$FAKE/run/depmod.d/zz-run.conf"
+  sh_ p2p-install.sh --dry-run
+  check "a kernel field that matches as a regular expression, in /run/depmod.d: refused" \
+    out_has "/run/depmod.d/zz-run.conf:1: override nvidia-uvm stand-\.\* updates/dkms\$"
+}
+run_case 30-depmod-later-override "depmod.d files in depmod's order; p2p-install.sh refuses an override read after p2p.conf" c30
+
 c10() {
   card $A 2206; card $B 2206; card $C 2206
   cfg "$A $B" ""
