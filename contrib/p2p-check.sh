@@ -1,6 +1,7 @@
 #!/bin/bash
-# Read-only check after a boot (or after p2p-load.sh): which build is loaded, its options, BAR1, the chip of each card,
-# the verdict for each pair, P2P as the driver reports it, and the kernel log. Loads nothing and writes nothing.
+# Read-only check after a boot (or after p2p-load.sh): which build is loaded (with a boot install, also that modprobe
+# resolves each module to it), its options, BAR1, the chip of each card, the verdict for each pair, P2P as the driver
+# reports it, and the kernel log. Loads nothing and writes nothing.
 # Exit status = number of FAIL lines. A clean run ends in "SETUP OK, DATA NOT CHECKED": the driver offering P2P
 # (topo OK) is no proof that data arrives; only --integrity checks the data and ends in "ALL PASS".
 #   --pairs       only the cards (chip, BAR1, VRAM, RMDynBar1P2PEnable) and the verdict for each pair: verified (on),
@@ -34,6 +35,9 @@ fail() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 want() { local p=$1 f=$2; shift 2; if "$@"; then pass "$p"; else fail "$f"; fi; }
 # shellcheck disable=SC2329  # called through want
 ge() { [[ $1 =~ ^[0-9]+$ && $2 =~ ^[0-9]+$ ]] && [ "$1" -ge "$2" ]; }
+# in_dest <module> <file>: the file is <module>.ko, compressed or not, in $DEST, after symlinks (modinfo may name
+# /usr/lib/modules where DEST has /lib/modules).
+in_dest() { [ -n "$2" ] && [[ ${2##*/} =~ ^$1$KO_RE$ ]] && [ "$(readlink -f "${2%/*}")" = "$(readlink -f "$DEST")" ]; }
 declare -A VSTATE=()
 
 # show_pairs <per-device string> <address>...: each card's chip and the verdict for each pair (into VSTATE).
@@ -100,7 +104,29 @@ for m in "${MODS[@]}"; do
   want "$m loaded from the patched build ($src)" "$m loaded: '${l:-not loaded}', not the srcversion of $f" \
     [ "$l" = "$(modinfo -F srcversion "$f")" ]
 done
-[ "$src" = "$DEST" ] && echo "modprobe resolves nvidia to $(modinfo -k "$KVER" -F filename nvidia)"
+# The next load and the next boot: modprobe must resolve each module to the boot install. depmod.d decides which file of
+# a module name modules.dep keeps (noon-at-cgn/geforce-dynbar1-p2p#3: the stock DKMS build still resolved).
+if [ "$src" = "$DEST" ]; then
+  rbad=0
+  for m in "${MODS[@]}"; do
+    r=$(modinfo -k "$KVER" -F filename "$m" 2>/dev/null | head -1)
+    if in_dest "$m" "$r"; then pass "modprobe resolves $m to $r"
+    else fail "modprobe resolves $m to ${r:-nothing}, not the boot install in $DEST (the next boot loads it)"; rbad=1; fi
+  done
+  if [ "$rbad" = 1 ]; then
+    echo "why (depmod.d decides which file of a module name modules.dep keeps):"
+    why=0
+    while IFS= read -r l; do
+      why=1
+      echo "  $l: read after ${DEPMOD_CONF##*/}, so it wins (the last override read wins); remove it, or move it to a" \
+        "file whose name sorts before ${DEPMOD_CONF##*/}"
+    done < <(depmod_conflicts)
+    while IFS= read -r l; do why=1; echo "  $l"; done < <(depmod_own_misses "${MODS[@]}")
+    [ "$why" = 1 ] || echo "  no depmod.d line explains it: modules.dep was not rebuilt after p2p-install.sh, or an exclude" \
+      "line in depmod.d skips $SUBDIR"
+    echo "  then: sudo depmod -a $KVER, and modinfo -k $KVER -F filename nvidia names $DEST/nvidia.ko"
+  fi
+fi
 head -1 /proc/driver/nvidia/version
 
 echo "== driver parameters"

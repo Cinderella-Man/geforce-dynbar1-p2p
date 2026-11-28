@@ -403,6 +403,32 @@ depmod_conflicts() {
       echo "$f:$n: override $m $k $s"
   done < <(depmod_overrides)
 }
+# depmod_own_misses <module>...: for each module that has no override line in $DEPMOD_CONF applying to $KVER and naming
+# $SUBDIR, why: each of its lines there and what is wrong with it, or that there is none.
+depmod_own_misses() {
+  local l m n mm k s ok
+  local -a own=()
+  while IFS= read -r l; do own+=("$l"); done < <(depmod_overrides | awk -F'\t' -v c="$DEPMOD_CONF" '$1 == c')
+  for m in "$@"; do
+    ok=0
+    for l in "${own[@]}"; do
+      IFS=$'\t' read -r _ n mm k s <<<"$l"
+      [ "$mm" = "$m" ] && kver_matches "$k" && [ "$s" = "$SUBDIR" ] && ok=1
+    done
+    [ "$ok" = 0 ] || continue
+    ok=0
+    for l in "${own[@]}"; do
+      IFS=$'\t' read -r _ n mm k s <<<"$l"
+      [ "$mm" = "$m" ] || continue
+      ok=1
+      if ! kver_matches "$k"; then
+        echo "$DEPMOD_CONF:$n: override $m $k $s: the kernel field does not match $KVER (depmod reads it as a regular" \
+          "expression, + as \"one or more\"); p2p-install.sh --yes writes one that does"
+      else echo "$DEPMOD_CONF:$n: override $m $k $s: names $s, not $SUBDIR"; fi
+    done
+    [ "$ok" = 1 ] || echo "$DEPMOD_CONF: no override line for $m"
+  done
+}
 
 # The per-device string modprobe passes at the next load of nvidia (the last such option wins), and the one the
 # running driver uses (empty when nvidia is not loaded).

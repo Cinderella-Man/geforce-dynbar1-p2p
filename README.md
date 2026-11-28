@@ -688,6 +688,8 @@ rmmod, modinfo, dmesg and geforce-bar1-resize. It covers:
 - pair verdicts, and the `card_ok` texts geforce-bar1-resize's own tests rely on;
 - `p2p-check.sh` (`--pairs`, the check, `--integrity` with a stand-in test binary) and `p2p-enable.sh`;
 - the `p2p-load.sh` plan, and the GSP firmware check of `p2p-load.sh` and `p2p-install.sh`;
+- the `depmod.d` overrides: what `p2p-install.sh` writes and refuses, and the check that modprobe resolves to the boot
+  install;
 - a load whose RM init fails and a normal load;
 - the old entry points, the build script, and shellcheck.
 

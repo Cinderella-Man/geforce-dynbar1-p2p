@@ -4,9 +4,10 @@
 # Stand-in tests of the scripts in contrib/: chip detection, pair verdicts, card_ok (the contract geforce-bar1-resize's
 # tests rely on), the old contrib/3080-20g/ entry points, p2p-check.sh (--pairs, the check, --integrity), p2p-enable.sh,
 # the p2p-load.sh plan, its GSP firmware gate, its stop after an RM init failure and its handover to p2p-rollback.sh
-# with udev paused, p2p-install.sh's firmware gate and the integrity build script, against a fake /sys tree, a fake
-# /lib/firmware, a fake nvidia-smi, modprobe -c, modinfo, dmesg and geforce-bar1-resize. No GPU, driver or real system
-# file is touched; nothing is written outside $WORK.
+# with udev paused, p2p-install.sh's firmware gate and depmod.d checks, the check that modprobe resolves to the boot
+# install, and the integrity build script, against a fake /sys tree, a fake /lib/firmware, fake depmod.d directories, a
+# fake nvidia-smi, modprobe -c, modinfo, dmesg and geforce-bar1-resize. No GPU, driver or real system file is touched;
+# nothing is written outside $WORK.
 #
 # Usage, from the repository root, as a normal user:  tests/contrib/run.sh [CASE-PREFIX...]
 # Needs bash, coreutils, sed, awk, diff. Optional: shellcheck (case 90), nvcc (case 91 compiles p2p-integrity.cu and
@@ -84,11 +85,21 @@ stub insmod 'echo "insmod $*" >>"$FAKE/calls"; f=${1##*/}; modload "${f%.ko}" "$
 stub lspci 'echo "	Region 1: Memory at 6000000000 (64-bit, prefetchable) [size=32G]"'
 stub modprobe '[ "${1:-}" = -c ] && { cat "$FAKE/modprobe-c" 2>/dev/null; exit 0; }; echo "modprobe $*" >>"$FAKE/calls"
 for a in "$@"; do case $a in nvidia | nvidia_drm | nvidia_uvm) modload "$a" "STOCK-${a//_/-}" ;; esac; done'
-# modinfo: the fake .ko files are "field=value" lines; -k KVER -F filename <name> names the stock file.
-stub modinfo 'f=""; k=""; n=""
+# modinfo: the fake .ko files are "field=value" lines; -k KVER -F filename <name> names the file of the module in
+# $FAKE/lib/modules/KVER/modules.dep (dashes and underscores alike) when there is one, else the stock file.
+cat >"$BIN/modinfo" <<'EOF'
+#!/bin/bash
+f="" k="" n=""
 while [ $# -gt 0 ]; do case $1 in -F) f=$2; shift ;; -k) k=$2; shift ;; *) n=$1 ;; esac; shift; done
-if [ "$f" = filename ]; then echo "$FAKE/lib/modules/$k/kernel/drivers/video/$n.ko"; exit 0; fi
-sed -n "s/^$f=//p" "$n"'
+if [ "$f" = filename ]; then
+  d=$FAKE/lib/modules/$k r=""
+  [ ! -e "$d/modules.dep" ] || r=$(awk -F: -v m="${n//_/-}" '{ b = $1; sub(/.*\//, "", b); sub(/\.ko(\.(zst|xz|gz))?$/, "", b); gsub(/_/, "-", b) }
+    b == m { print $1; exit }' "$d/modules.dep")
+  echo "$d/${r:-kernel/drivers/video/$n.ko}"; exit 0
+fi
+sed -n "s/^$f=//p" "$n"
+EOF
+chmod 755 "$BIN/modinfo"
 # nvidia-smi: per card $FAKE/smi/<address> (index= arch= vram= bar1=), the topology matrix in $FAKE/smi/topo; with
 # $FAKE/smi/off it fails as without a driver.
 cat >"$BIN/nvidia-smi" <<'EOF'
@@ -216,6 +227,19 @@ fake_build() {
   done
 }
 modprobe_line() { echo "options nvidia NVreg_RegistryDwordsPerDevice=\"$1\"" >"$FAKE/modprobe-c"; }
+# boot_installed [KVER]: the build in $WORK/out installed for KVER (default stand-in) as p2p-install.sh leaves it:
+# updates/p2p with the modules and SHA256SUMS, its depmod.d file, and a modules.dep that resolves to it.
+boot_installed() {
+  local k=${1:-stand-in} m d
+  d=$FAKE/lib/modules/$k
+  mkdir -p "$d/updates/p2p" "$FAKE/etc/depmod.d"
+  cp "$WORK/out"/nvidia*.ko "$WORK/out/SHA256SUMS" "$d/updates/p2p/"
+  : >"$d/modules.dep"; echo "# Written by p2p-install.sh (stand-in)" >"$FAKE/etc/depmod.d/p2p.conf"
+  for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
+    echo "updates/p2p/$m.ko:" >>"$d/modules.dep"
+    echo "override $m ^$(sed 's/[.+]/[&]/g' <<<"$k")\$ updates/p2p" >>"$FAKE/etc/depmod.d/p2p.conf"
+  done
+}
 # cfg GPUS P2P_ENABLE: the case's settings, then the defaults of contrib/config.sh.
 cfg() { printf 'GPUS="%s"\nOUT=%s\nKVER=stand-in\nP2P_ENABLE=%s\n. "%s"\n' "$1" "$WORK/out" "$2" "$SRC/contrib/config.sh" >"$CDIR/config.sh"; }
 
@@ -1224,6 +1248,50 @@ c30() {
     out_has "/run/depmod.d/zz-run.conf:1: override nvidia-uvm stand-\.\* updates/dkms\$"
 }
 run_case 30-depmod-later-override "depmod.d files in depmod's order; p2p-install.sh refuses an override read after p2p.conf" c30
+
+c31() {
+  card $A 2206; card $B 2206; cfg "$A $B" ""
+  full_setup "$PD2" OK
+  boot_installed
+  local D=$FAKE/lib/modules/stand-in
+  sh_ p2p-check.sh
+  check "boot install resolved: a PASS line per module" \
+    eq "$(grep -c "^PASS modprobe resolves nvidia[-a-z]* to $D/updates/p2p/nvidia[-a-z]*\.ko\$" "$CDIR/out")" 4
+  check "  SETUP OK, status 0" eq "$RC/$(tail -1 "$CDIR/out" | cut -d, -f1)" "0/SETUP OK"
+  # a depmod.d file read after p2p.conf overrides nvidia, and modules.dep keeps the DKMS build
+  mkdir -p "$FAKE/usr/lib/depmod.d"; echo "override nvidia * updates/dkms" >"$FAKE/usr/lib/depmod.d/zz-dkms.conf"
+  sed -i 's|^updates/p2p/nvidia\.ko:|updates/dkms/nvidia.ko.zst:|' "$D/modules.dep"
+  sh_ p2p-check.sh
+  check "resolved elsewhere: FAIL naming the file" \
+    out_has "^FAIL modprobe resolves nvidia to $D/updates/dkms/nvidia\.ko\.zst, not the boot install in $D/updates/p2p "
+  check "  one FAIL, the other modules pass" eq "$RC/$(grep -c '^PASS modprobe resolves' "$CDIR/out")" 1/3
+  check "  the override that wins, named" out_has "^  $FAKE/usr/lib/depmod.d/zz-dkms.conf:1: override nvidia \* updates/dkms: read after p2p.conf, so it wins"
+  check "  what to run then" out_has "^  then: sudo depmod -a stand-in, and modinfo -k stand-in -F filename nvidia names $D/updates/p2p/nvidia.ko\$"
+  rm "$FAKE/usr/lib/depmod.d/zz-dkms.conf"
+  sh_ p2p-check.sh
+  check "no depmod.d line explains it: modules.dep not rebuilt" out_has "^  no depmod.d line explains it: modules.dep was not rebuilt after p2p-install.sh"
+  sed -i '/override nvidia-drm/d' "$FAKE/etc/depmod.d/p2p.conf"
+  sed -i 's|^updates/p2p/nvidia-drm\.ko:|kernel/drivers/video/nvidia-drm.ko:|' "$D/modules.dep"
+  sh_ p2p-check.sh
+  check "an override line missing from p2p.conf: named" out_has "^  .*/etc/depmod.d/p2p.conf: no override line for nvidia-drm\$"
+  # Debian (noon-at-cgn/geforce-dynbar1-p2p#3): an install that wrote the bare kernel version; with its + the field never
+  # matches, and modules.dep keeps the DKMS build
+  reset_fake; card $A 2206; card $B 2206; cfg "$A $B" ""
+  sed -i 's/^KVER=stand-in$/KVER=6.12.115+deb13.1-amd64/' "$CDIR/config.sh"
+  full_setup "$PD2" OK
+  boot_installed 6.12.115+deb13.1-amd64
+  D=$FAKE/lib/modules/6.12.115+deb13.1-amd64
+  printf 'override %s 6.12.115+deb13.1-amd64 updates/p2p\n' nvidia nvidia-modeset nvidia-drm nvidia-uvm >"$FAKE/etc/depmod.d/p2p.conf"
+  printf 'updates/dkms/%s.ko.xz:\n' nvidia nvidia-modeset nvidia-drm nvidia-uvm >"$D/modules.dep"
+  sh_ p2p-check.sh
+  check "kernel with +, bare version in p2p.conf: a FAIL per module" eq "$(grep -c '^FAIL modprobe resolves nvidia[-a-z]* to .*/updates/dkms/' "$CDIR/out")" 4
+  check "  the kernel field named as the cause" \
+    out_has "^  .*/etc/depmod.d/p2p.conf:1: override nvidia 6\.12\.115\+deb13\.1-amd64 updates/p2p: the kernel field does not match 6\.12\.115\+deb13\.1-amd64 "
+  boot_installed 6.12.115+deb13.1-amd64
+  sh_ p2p-check.sh
+  check "  with the field p2p-install.sh writes now (and depmod run): resolved, status 0" eq "$RC/$(grep -c '^PASS modprobe resolves' "$CDIR/out")" 0/4
+}
+run_case 31-check-resolves "p2p-check.sh: modprobe resolves each module to the boot install, else FAIL and why (depmod.d)" c31
 
 c10() {
   card $A 2206; card $B 2206; card $C 2206
