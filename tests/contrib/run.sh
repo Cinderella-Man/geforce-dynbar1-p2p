@@ -310,7 +310,7 @@ c03() {
   card $A 2206; card $B 2206; card $C 2482
   local pd="pci=$A;RMForceStaticBar1=0;pci=$B;RMForceStaticBar1=0;pci=$C;RMForceStaticBar1=0;"
   v() { lib "pair_verdict '$1' $2 $3; echo \"\$V_STATE|\$V_TEXT\""; cat "$CDIR/out"; }
-  check "RTX 3080 20GB pair: verified" eq "$(v "$pd" $A $B)" "verified|verified (on, GA102 + GA102: RTX 3080 20GB)"
+  check "RTX 3080 pair: verified" eq "$(v "$pd" $A $B)" "verified|verified (on, GA102 + GA102: both cards have passing integrity-test reports)"
   check "GA102 + GA104 without key: untested, only the GA104 card needs the key" eq "$(v "$pd" $A $C)" \
     "untested|untested (GA102 + GA104): run p2p-check.sh --integrity on a trial load (README, Opt-in), then enable with: p2p-enable.sh --yes $C"
   check "GA102 + GA104 with the key: opted in" eq "$(v "${pd}RMDynBar1P2PEnable=1;" $A $C)" \
@@ -321,10 +321,16 @@ c03() {
   check "static BAR1 on one card: untested, enable it (driver_option=on)" eq "$(v "pci=$A;RMForceStaticBar1=0;" $A $B)" \
     "untested|untested (GA102 + GA102): run p2p-check.sh --integrity on a trial load (README, Opt-in), then enable with: p2p-enable.sh --yes $B; static BAR1 on $B (no RMForceStaticBar1=0: geforce-bar1-resize sets it by default only for cards it enlarges through 0x610, dynamic BAR1 P2P needs it; p2p-enable.sh also sets driver_option=on for the card)"
   reset_fake; card $A 2204 Ampere 24576; card $B 2206 Ampere 10240
-  check "RTX 3090 + RTX 3080 10GB: on by default, untested" eq "$(v "$pd" $A $B)" \
-    "default|on by default, untested (GA102 + GA102: only the RTX 3080 20GB is verified): run p2p-check.sh --integrity once and please send a compatibility report"
+  check "RTX 3090 + RTX 3080 10GB: verified (integrity-test reports for both ids)" eq "$(v "$pd" $A $B | cut -d'|' -f1)" verified
+  reset_fake; card $A 2203 Ampere 24576; card $B 2205 Ampere 20480
+  check "RTX 3090 Ti + RTX 3080 Ti 20GB: verified" eq "$(v "$pd" $A $B | cut -d'|' -f1)" verified
+  reset_fake; card $A 2208 Ampere 12288; card $B 220a Ampere 12288
+  check "RTX 3080 Ti + RTX 3080 12GB: verified" eq "$(v "$pd" $A $B | cut -d'|' -f1)" verified
+  reset_fake; card $A 2204 Ampere 24576; card $B 2230 Ampere 49152 65536
+  check "RTX 3090 + RTX A6000 (no report): on by default, untested" eq "$(v "$pd" $A $B)" \
+    "default|on by default, untested (GA102 + GA102: not every card is a verified one, README Which chips): run p2p-check.sh --integrity once and please send a compatibility report"
   reset_fake; card $A 2206 - ; card $B 2206 -
-  check "VRAM unknown (no driver): not counted as verified" eq "$(v "$pd" $A $B | cut -d'|' -f1)" default
+  check "VRAM unknown (no driver): the device id decides" eq "$(v "$pd" $A $B | cut -d'|' -f1)" verified
   reset_fake; card $A 2206 Ampere 20480 256; card $B 2206
   check "BAR1 256 MiB < VRAM: not supported" eq "$(v "$pd" $A $B)" \
     "unsupported|not supported (BAR1 of $A is 256 MiB, smaller than its 20480 MiB of VRAM (geforce-bar1-resize enlarges it))"
@@ -424,7 +430,7 @@ c06() {
   full_setup "pci=$A;RMForceStaticBar1=0;pci=$B;RMForceStaticBar1=0;" OK
   sh_ p2p-check.sh
   check "RTX 3090 pair, topo OK: SETUP OK, DATA NOT CHECKED" out_has '^SETUP OK, DATA NOT CHECKED: nothing above moves data; .*/p2p-check.sh --integrity checks every byte$'
-  check "RTX 3090 pair: on by default, untested, run --integrity once" out_has "^$A <-> $B: on by default, untested \(GA102 \+ GA102: only the RTX 3080 20GB is verified\): run p2p-check.sh --integrity once"
+  check "RTX 3090 pair: verified" out_has "^$A <-> $B: verified \(on, GA102 \+ GA102: both cards have passing integrity-test reports\)$"
   reset_fake; card $A 2482; card $B 2482
   cfg "$A $B" ""
   full_setup "pci=$A;RMForceStaticBar1=0;pci=$B;RMForceStaticBar1=0;" NS
@@ -1118,13 +1124,13 @@ c28() {
   check "Nova Lake (family 18, model 0x01): not supported" eq "$(v "$pd" $A $B | grep -o 'unsupported|.*(family 18, model 0x01)')" \
     "unsupported|not supported (GA102 + GA102: the cards sit on root ports 0000:00:01.0 and 0000:00:01.2 of an Intel client CPU (family 18, model 0x01)"
   cpuinfo GenuineIntel 6 79 "Intel(R) Xeon(R) CPU E5 v4 (stand-in)"
-  check "the same pair on a Xeon E5 v4 (family 6, model 0x4f): on by default" eq "$(v "$pd" $A $B | cut -d'|' -f1)" default
+  check "the same pair on a Xeon E5 v4 (family 6, model 0x4f): not refused (verified RTX 3090s)" eq "$(v "$pd" $A $B | cut -d'|' -f1)" verified
   cpuinfo GenuineIntel 6 85 "Intel(R) Xeon(R) W-2295 (stand-in)"
-  check "on a Skylake-W Xeon W-2200 (family 6, model 0x55): on by default" eq "$(v "$pd" $A $B | cut -d'|' -f1)" default
+  check "on a Skylake-W Xeon W-2200 (family 6, model 0x55): not refused" eq "$(v "$pd" $A $B | cut -d'|' -f1)" verified
   reset_fake; cpuinfo AuthenticAMD 25 33 "AMD Ryzen 9 5950X (stand-in)"
   card $A 2204 Ampere 24576; card $B 2204 Ampere 24576
   on_root_port 0000:00:01.1 1022 1483 $A; on_root_port 0000:00:03.1 1022 1483 $B
-  check "AMD CPU and root ports: on by default" eq "$(v "$pd" $A $B | cut -d'|' -f1)" default
+  check "AMD CPU and root ports: not refused" eq "$(v "$pd" $A $B | cut -d'|' -f1)" verified
   # both cards below one PCIe switch (10b5:8747) on one root port of the Rocket Lake CPU: their traffic turns there
   reset_fake; cpuinfo GenuineIntel 6 167 "$rkl"
   card $E 2204 Ampere 24576; card $F 2204 Ampere 24576
@@ -1137,7 +1143,7 @@ c28() {
   done
   lib "root_port $E; root_port $F"
   check "root_port: the root port above the switch for both cards" eq "$(tr '\n' ' ' <"$CDIR/out")" "0000:00:01.0 0000:00:01.0 "
-  check "both cards below one switch on a Rocket Lake CPU: on by default" eq "$(v "$pd" $E $F | cut -d'|' -f1)" default
+  check "both cards below one switch on a Rocket Lake CPU: not refused" eq "$(v "$pd" $E $F | cut -d'|' -f1)" verified
   # the check and --integrity on the refused pair: TNS is expected, the pair is skipped
   two_root_ports; cpuinfo GenuineIntel 6 167 "$rkl"
   cfg "$A $B" ""
@@ -1163,7 +1169,7 @@ c10() {
   echo "\$ contrib/3080-20g/p2p-check.sh --pairs" >>"$LOG"
   "$SRC/contrib/3080-20g/p2p-check.sh" --pairs >"$CDIR/out" 2>&1; RC=$?
   sed 's/^/  | /' "$CDIR/out" >>"$LOG"
-  check "old entry point runs the new script (no driver: VRAM unknown, so untested)" out_has "^$A <-> $B: on by default, untested \(GA102 \+ GA102"
+  check "old entry point runs the new script (the pair's verdict line)" out_has "^$A <-> $B: verified \(on, GA102 \+ GA102"
   check "old entry point: note on stderr" out_has '^note: contrib/3080-20g/ is deprecated'
   check "old entry point uses the old config.sh (its GPUS, not every card)" out_hasnt "^$C "
   local s; for s in p2p-load p2p-install p2p-rollback p2p-fallback; do

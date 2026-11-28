@@ -8,7 +8,9 @@
 # as unknown.
 #
 # Classes (C_CLASS of a card):
-#   verified    the card it was tested on: RTX 3080 20GB (GA102, 10de:2206 with 20 GB of VRAM); P2P on by default
+#   verified    a GA102 card with a passing integrity test on this driver (README, Which chips): RTX 3080 10 GB and
+#               20 GB (10de:2206), RTX 3080 12 GB (220a), RTX 3080 Ti (2208), 3080 Ti 20GB (2205), RTX 3090 (2204),
+#               RTX 3090 Ti (2203); P2P on by default
 #   default     every other GA102 card: P2P on by default (the driver arms GA102 itself), but untested until reported
 #   opt-in      Turing, other Ampere, Ada: the same driver route, armed only by RMDynBar1P2PEnable=1 for the card,
 #               after the --integrity test passed (README, Opt-in)
@@ -100,7 +102,7 @@ smi_arch() {
 # chip_check <address>: sets C_IDS, C_CHIP, C_CLASS (verified, default, opt-in, stock, datacenter, unknown) and C_WHY
 # (why the chip is unknown).
 chip_check() {
-  local d=/sys/bus/pci/devices/$1 dev smi vr
+  local d=/sys/bus/pci/devices/$1 dev smi
   C_IDS=$(card_ids "$1") C_CHIP="" C_CLASS=unknown C_WHY=""
   if [ "$(rd "$d/vendor")" != 10de ]; then C_WHY="no NVIDIA device at $1"; return 0; fi
   case $(rd "$d/class") in 0300* | 0302*) ;; *) C_WHY="$1 is not a display or 3D controller"; return 0 ;; esac
@@ -111,8 +113,10 @@ chip_check() {
     C_WHY="device id 10de:$dev says $C_CHIP ($(chip_arch "$C_CHIP")), nvidia-smi says $smi"; C_CHIP=""; return 0
   fi
   C_CLASS=$(chip_class "$C_CHIP")
-  # the tested card: RTX 3080 (10de:2206) memory-modded to 20 GB; VRAM unknown (no driver) counts as untested
-  if [ "$dev" = 2206 ] && vr=$(vram_mib "$1") && [ -n "$vr" ] && [ "$vr" -ge 20000 ]; then C_CLASS=verified; fi
+  # the GA102 cards with a passing integrity test on this driver: the P2P guide's rigs (2206 at 10 GB, 220a, 2204),
+  # upstream's (2206 memory-modded to 20 GB) and the compatibility reports of noon-at-cgn/geforce-dynbar1-p2p (2203,
+  # 2204, 2205, 2206, 2208); the list is in the README
+  case $dev in 2203 | 2204 | 2205 | 2206 | 2208 | 220a) [ "$C_CHIP" != GA102 ] || C_CLASS=verified ;; esac
 }
 
 # card_key <per-device string> <address> <key>: the value the driver uses (the last one in the card's group), or
@@ -200,8 +204,8 @@ intel_client_split() {
 }
 
 # pair_verdict <per-device string> <address A> <address B>: sets V_STATE and V_TEXT. V_STATE:
-#   verified    both cards RTX 3080 20GB, P2P on by default
-#   default     on by default (GA102) but at least one card is not the verified RTX 3080 20GB: untested
+#   verified    both cards verified GA102 cards (chip_check), P2P on by default
+#   default     on by default (GA102) but at least one card is not a verified one: untested
 #   opted-in    on: every card that is not GA102 has RMDynBar1P2PEnable=1
 #   untested    a card of an opt-in chip lacks RMDynBar1P2PEnable=1, or a card has static BAR1 (no RMForceStaticBar1=0;
 #               p2p-enable.sh sets driver_option=on in geforce-bar1-resize's config for it)
@@ -264,11 +268,11 @@ pair_verdict() {
     [ -z "$st" ] || V_TEXT+="; static BAR1 on${st} (no RMForceStaticBar1=0: geforce-bar1-resize sets it by default only for cards it enlarges through 0x610, dynamic BAR1 P2P needs it; p2p-enable.sh also sets driver_option=on for the card)"
     return 0
   fi
-  if [ "${cls[$a]}" = verified ] && [ "${cls[$b]}" = verified ]; then V_STATE=verified V_TEXT="verified (on, $chips: RTX 3080 20GB)"
+  if [ "${cls[$a]}" = verified ] && [ "${cls[$b]}" = verified ]; then V_STATE=verified V_TEXT="verified (on, $chips: both cards have passing integrity-test reports)"
   elif [ "${cls[$a]}" = opt-in ] || [ "${cls[$b]}" = opt-in ]; then
     V_STATE=opted-in V_TEXT="opted in (on, $chips: RMDynBar1P2PEnable=1; not verified yet, please send a compatibility report)"
   else
     V_STATE=default
-    V_TEXT="on by default, untested ($chips: only the RTX 3080 20GB is verified): run p2p-check.sh --integrity once and please send a compatibility report"
+    V_TEXT="on by default, untested ($chips: not every card is a verified one, README Which chips): run p2p-check.sh --integrity once and please send a compatibility report"
   fi
 }

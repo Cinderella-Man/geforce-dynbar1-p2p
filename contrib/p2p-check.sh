@@ -83,7 +83,7 @@ if [ "$MODE" = integrity ]; then
   echo "CPU: $(awk -F': ' '/^model name/ { print $2; exit }' /proc/cpuinfo); board: $(cat /sys/class/dmi/id/board_vendor /sys/class/dmi/id/board_name 2>/dev/null | tr '\n' ' ')"
   for g in $GPUS; do
     d=/sys/bus/pci/devices/$g
-    echo "$g PCIe path $(readlink -f "$d" | sed 's|^/sys/devices/||'), link $(cat "$d/current_link_speed" 2>/dev/null) x$(cat "$d/current_link_width" 2>/dev/null) (max $(cat "$d/max_link_speed" 2>/dev/null) x$(cat "$d/max_link_width" 2>/dev/null))"
+    echo "$g PCIe path $(readlink -f "$d" | sed 's|^/sys/devices/||'), link $(cat "$d/current_link_speed" 2>/dev/null) x$(cat "$d/current_link_width" 2>/dev/null) now (max $(cat "$d/max_link_speed" 2>/dev/null) x$(cat "$d/max_link_width" 2>/dev/null); an idle card can run its link slower)"
   done
   nvidia-smi --query-gpu=index,pci.bus_id,name,vbios_version,memory.total --format=csv 2>&1
   nvidia-smi topo -m 2>&1

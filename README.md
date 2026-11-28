@@ -7,7 +7,8 @@ and dingiv (Credits).
 The stock driver reports no peer access for most GeForce cards, so CUDA, NCCL and vLLM stage every GPU-to-GPU copy
 through host memory. With these modules the copies go card to card.
 
-Verified only on a pair of memory-modded RTX 3080 20GB cards (see Tested on). For the other chips:
+Verified with the integrity test on the GA102 cards RTX 3080 (10, 12 and 20 GB), 3080 Ti, 3090 and 3090 Ti, on the
+maintainers' machines and in compatibility reports (Tested on). For the other chips:
 
 - Other GA102 cards get P2P by default but are untested.
 - Turing, the other Ampere chips and Ada are opt-in: you run the integrity test on your pair, then turn P2P on per card
@@ -33,6 +34,24 @@ If you tried it on other cards or another platform, please file a
 [compatibility report](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/new?template=compatibility-report.md)
 with the report file of `p2p-check.sh --integrity`.
 
+### Compatibility reports
+
+From the issues of the original repository (`noon-at-cgn/geforce-dynbar1-p2p`), not reproduced here. **PASS** is the
+integrity test (264 cases, every byte compared); the speeds are its copies one way A -> B / B -> A and both ways.
+
+| Cards | Board, CPU | Slots and links | Kernel | Result | Report |
+|---|---|---|---|---|---|
+| 2x RTX 3080 20GB (memory-modded), `10de:2206`, vBIOS `94.02.27.00.14` | ASUS ROG Zenith Extreme (X399), Threadripper 1920X | one card per die's root complex, PCIe 3.0 x16 | 6.14.11-9-pve | setup check clean, integrity test not run; `p2pBandwidthLatencyTest` 10.30 / 10.00 GB/s, 21.7 both ways | [#1](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/1) |
+| 2x RTX 3080 Ti 20GB (OEM), `10de:2205`, subsystem `10de:151e`, vBIOS `94.02.5A.00.02` | X99, Xeon E5-2686 v4 | own CPU root port each, PCIe 3.0 x16 | 7.0.0-42 | **PASS**: 10.27 / 10.27 / 19.36 GB/s | [#2](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/2) |
+| 4x RTX 3080 20GB (memory-modded), `10de:2206`, subsystem `10de:146d`, vBIOS `94.02.27.00.14` | ASRock X399 Taichi, Threadripper 2950X | own CPU root port each, two per die; PCIe 3.0 x8 and x16 | 6.12.115 | **PASS** (both pairs on one die): 6.60 / 6.59 / 12.85 GB/s; pairs across the dies not tested | [#3](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/3) |
+| RTX 3080 Ti `10de:2208` (`94.02.71.40.14`) + RTX 3090 `10de:2204` (`94.02.59.00.D6`) | Huananzhi X99-QD3, Xeon E5-2696 v4 | CPU root ports; the 3080 Ti over OCuLink at PCIe 3.0 x4, the 3090 at x16 | 7.0.0-43 | **PASS**: 3.29 / 2.84 / 3.46 GB/s; NCCL faster through host memory on this x4 link | [#4](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/4) |
+| 2x RTX 3090 `10de:2204` (`94.02.59.00.6F`, `94.02.26.40.72`) | Huananzhi X99-F8, Xeon E5-2690 v4 | own CPU root port each, PCIe 3.0 x16 | 7.0.0-42 | **PASS**: 10.27 / 10.27 / 19.64 GB/s | [#5](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/5) |
+| 3x RTX 3080 20GB (memory-modded), vBIOS `94.02.27.00.14` | JGINYUE X99-8D3/2.5G, 2x Xeon E5-2698B v3 | two on socket 0 (PCIe 3.0 x8 and x16), one on socket 1 | 6.1.0-54 | integrity result not posted; `p2pBandwidthLatencyTest` 6.59 / 5.21 GB/s, 10.30 both ways (the socket 0 pair) | [#6](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/6) |
+| 8x RTX 3090 `10de:2204` | ASRock WRX80 Creator R2.0, Threadripper PRO 3945WX | CPU root ports; larger 64-bit windows per root bridge (`ResourceSizeForEachRb`) | 6.17.0-35 | **PASS**, all 28 pairs: 13.2-26.4 GB/s one way (mean 16.0), 30.7 both ways (mean) | [#7](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/7) |
+| 2x RTX 3090 `10de:2204`, subsystem `1043:87af`, vBIOS `94.02.42.00.A9` | Supermicro H12SSL-i, EPYC 7F52 | CPU root ports of two root complexes, PCIe 4.0 x16 | 6.8.0-149 | **PASS**: 26.39 / 26.39 / 51.21 GB/s | [#8](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/8) |
+| 2x RTX 3090 `10de:2204` (`94.02.42.C0.02`, `94.02.59.00.60`) | ASUS ROG STRIX Z590-A, Core i7-11700K | CPU root ports `00:01.0` and `00:01.2`, no switch | 7.0.0-43 | **FAIL**: copies and kernel writes byte-exact, kernel reads of the peer wrong: an Intel client CPU, refused since `e067c4a` ([below](#intel-client-cpus-no-peer-reads-between-root-ports)) | [#9](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/9) |
+| RTX 3090 Ti `10de:2203` (`94.02.A0.00.41`) + RTX 3090 `10de:2204` (`94.02.42.00.F1`) | MSI PRO X870-P WIFI, Ryzen 7 9800X3D | the 3090 Ti in the CPU slot (PCIe 4.0 x16), the 3090 behind the chipset (PCIe 4.0 x4) | 7.0.0-44 | **PASS**: 2.24 (into the chipset card) / 6.42 / 4.35 GB/s; into the chipset card slower than through host memory (4.65 GB/s on the stock driver) | [#10](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/10) |
+
 ## Which chips
 
 To see every NVIDIA card and the verdict for each pair, run this (no root needed):
@@ -46,8 +65,8 @@ each chip a block of ids; the table is in `contrib/chips.sh`, checked against th
 
 | Chip | Cards, for example | P2P with this driver |
 |---|---|---|
-| GA102: RTX 3080 20GB (`10de:2206`, 20 GB) | the memory-modded card of Tested on | **verified**, on by default |
-| GA102: every other card | RTX 3080, 3080 Ti, 3090, 3090 Ti; RTX A4500-A6000, A10, A40 | on by default, untested: run the integrity test once and please report |
+| GA102: RTX 3080 10 GB and 20 GB (`10de:2206`), RTX 3080 12 GB (`220a`), RTX 3080 Ti (`2208`), RTX 3080 Ti 20GB (`2205`), RTX 3090 (`2204`), RTX 3090 Ti (`2203`) | the cards of Tested on, of the compatibility reports above and of the [P2P guide](https://github.com/Cinderella-Man/how-to-enable-p2p-on-nvidia-gpus)'s test rigs | **verified**, on by default |
+| GA102: every other card | RTX 3080 LHR (`2216`), RTX A4500-A6000, A10, A40 | on by default, untested: run the integrity test once and please report |
 | TU102, TU104, TU106, TU116, TU117 | RTX 20 series, GTX 16 series, Quadro RTX, T4 | opt-in, untested |
 | GA103, GA104, GA106, GA107 | RTX 3050-3070 Ti, RTX A2000, A4000 | opt-in, untested |
 | AD102, AD103, AD104, AD106, AD107 | RTX 40 series, RTX 6000 Ada, L4, L40 | opt-in, untested |
@@ -63,8 +82,8 @@ come in for it.
 
 | Verdict | Meaning |
 |---|---|
-| `verified (on, ...)` | Both cards RTX 3080 20GB; P2P is on unless you turn it off. |
-| `on by default, untested (...)` | GA102 cards other than the RTX 3080 20GB. The driver turns P2P on, nobody has reported them yet: run `p2p-check.sh --integrity` once and please send a compatibility report. |
+| `verified (on, ...)` | Both cards are verified GA102 cards (above); P2P is on unless you turn it off. The card is verified, not your board: run `p2p-check.sh --integrity` once on it. |
+| `on by default, untested (...)` | GA102 cards that are not verified yet. The driver turns P2P on, nobody has reported them yet: run `p2p-check.sh --integrity` once and please send a compatibility report. |
 | `opted in (on, ...)` | Every card that is not GA102 has `RMDynBar1P2PEnable=1`; please send a compatibility report. |
 | `untested (...): run p2p-check.sh --integrity ..., then enable with: p2p-enable.sh --yes <cards>` | An opt-in chip without the key, or a card with static BAR1 (the driver refuses the pair; see below). |
 | `off (...)` | A card has `RMDynBar1P2PEnable` set to something other than 1. |
@@ -116,6 +135,9 @@ Such a board therefore loses its stock P2P here unless it meets the dynamic rout
 - The GSP firmware of 615.71.09 for your cards' chip family (see below).
 - Kernel headers for the running kernel, `make` and the compiler the kernel was built with.
 - IOMMU off, or in passthrough mode (`iommu=pt`).
+- Room in the firmware's 64-bit window of each root bridge for the cards' BAR1. Eight RTX 3090 at 32 GiB on an ASRock
+  WRX80 Creator R2.0 needed larger windows per root bridge, set with the UEFI variable `ResourceSizeForEachRb`
+  ([#7](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/7)).
 - Secure Boot off, or the modules signed with a key the machine trusts.
 - For the integrity test: the CUDA toolkit (`nvcc`, any version that supports your GPU and driver 615.71.09; see
   below).
@@ -254,8 +276,10 @@ memory before you rely on it. To see which socket a card is on:
 nvidia-smi topo -m
 ```
 
-`SYS` between two GPUs means across sockets; `PHB`, `PXB` or `PIX` means one socket. `lspci -tv` shows the root
-port above each card, and `cat /sys/bus/pci/devices/<card>/numa_node` its socket.
+`SYS` between two GPUs means across sockets; `PHB`, `PXB` or `PIX` means one socket. `NODE` usually means one socket
+with several root complexes (EPYC, Threadripper), but with NUMA turned off in the firmware two sockets show as `NODE`
+too ([#6](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/6)). `lspci -tv` shows the root port above each
+card, and `cat /sys/bus/pci/devices/<card>/numa_node` its socket (`-1` or `0` for all with NUMA off).
 
 ### Intel client CPUs: no peer reads between root ports
 
@@ -332,7 +356,12 @@ card). geforce-bar1-resize writes it (`driver_option=on` for cards it does not e
 
 About the scripts:
 
-- Every program using the GPUs must be stopped first (or set `DRAIN_CMD` and `RESTORE_CMD`).
+- Every program using the GPUs must be stopped first (or set `DRAIN_CMD` and `RESTORE_CMD`). On Ubuntu that includes
+  `nvidia-persistenced`, which its `71-nvidia.rules` starts, and those rules also run `modprobe -r nvidia-modeset`
+  (`-drm`, `-uvm`) when the driver is removed, which can fight the swap
+  ([#5](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/5)): the
+  [P2P guide's step 12](https://github.com/Cinderella-Man/how-to-enable-p2p-on-nvidia-gpus/blob/main/docs/procedure.md#12-prepare-the-live-swap-stop-everything-that-reloads-the-stock-driver)
+  overrides the rule and masks `nvidia-persistenced` for the swap.
 - Each script that changes something takes `--dry-run` (print the plan, change nothing) or `--yes`.
 - `p2p-load.sh` and `p2p-install.sh` refuse any `.ko` of the build that does not match `SHA256SUMS`.
 
@@ -375,7 +404,7 @@ The driver then repeats a rate-limited `... (P2P off)` line, as expected. `P2P_E
 
 ### Boot install
 
-Verified on one boot on the tested platform.
+Verified over boots on the tested platform and in most compatibility reports (#2, #3, #4, #5, #8, #10).
 
 ```sh
 sudo contrib/p2p-install.sh --yes    # for the running kernel only
@@ -666,6 +695,8 @@ With `nvcc` present it also compiles `p2p-integrity.cu` and runs its host-only `
 ## NCCL and vLLM settings
 
 - For GPUs on separate CPU root ports set `NCCL_P2P_LEVEL=PHB` (or `SYS`); the log then shows `via P2P`, not `via SHM`.
+  Compare first on a slow link: over PCIe 3.0 x4 (OCuLink) NCCL moved large messages faster through host memory than
+  with P2P ([#4](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/4)).
 - vLLM's custom all-reduce needs P2P. On vLLM 0.31 it added 8-12 % single-stream decode at 8k and 128k with no prefill
   cost; measure on your vLLM version.
 - `VLLM_SKIP_P2P_CHECK` defaults to 1: vLLM trusts `cudaDeviceCanAccessPeer`, so custom all-reduce follows the driver.
@@ -675,12 +706,18 @@ With `nvcc` present it also compiles `p2p-integrity.cu` and runs its host-only `
 - Freeing a buffer while a peer copy into it is pending kills that process's CUDA context (Xid 31), as stock does.
 - Two `unixCallVideoBIOS ... vesa call failed` lines per `nvidia_drm` unload are benign (stock open modules too).
 - nvidia-smi *BAR1 Used* grows when peer access maps a peer's allocations; when BAR1 is full, new peer mappings fail.
+- One card behind the chipset: P2P can be slower than copies through host memory in one direction. On an X870 with the
+  RTX 3090 Ti in the CPU slot and an RTX 3090 behind the chipset (PCIe 4.0 x4), copies into the chipset card ran at
+  2.24 GB/s, back at 6.42 GB/s, and through host memory on the stock driver at 4.65 GB/s
+  ([#10](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/10)). Compare `p2p-check.sh --integrity`'s
+  bandwidth with host staging in both directions before relying on P2P there.
 
 ## Not tested
 
-- Every card but the RTX 3080 20GB (other GA102 cards on by default, other chips opt-in), other boards, CPUs, PCIe
-  switches, mixed-chip pairs, more than two GPUs, driver versions, kernels; Windows.
-- GPU or root-port reset while peer windows are open; soaks longer than those above; more than one boot.
+- GA102 cards without a report (on by default), the other chips (opt-in), PCIe switches, driver versions other than
+  615.71.09; Windows. Mixed GA102 pairs and more than two GPUs only in the compatibility reports above (#4, #10; four
+  and eight cards in #3 and #7).
+- GPU or root-port reset while peer windows are open; soaks longer than those above.
 
 ## Credits
 
