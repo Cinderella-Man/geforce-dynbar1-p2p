@@ -29,7 +29,7 @@ PASS_FILE=$STATE_DIR/integrity-pass
 # (p2p-integrity --selftest prints "cases N" for --max-mib 4096).
 GATE_MAXMIB=4096 GATE_CASES=264
 GBR_CONF=${GBR_CONF:-/etc/geforce-bar1-resize.conf}
-REPORT_URL="https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/new?template=compatibility-report.md"
+REPORT_URL="https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/new?template=compatibility-report.md"
 declare -A SHA=()
 MODS=()
 

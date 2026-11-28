@@ -486,7 +486,7 @@ c07() {
   local rep; rep=$(sed -n 's/^This output is in \(.*\)\. Please attach.*/\1/p' "$CDIR/out")
   check "report written" has "${rep:-/nonexistent}" "^PASS integrity $A <-> $B "
   check "report has the system section" has "${rep:-/nonexistent}" '^== system'
-  check "report: what to send" out_has 'Please attach it to a compatibility report: https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/new\?template=compatibility-report.md'
+  check "report: what to send" out_has 'Please attach it to a compatibility report: https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/new\?template=compatibility-report.md'
   check "next step: enable for the boot" out_has "^To keep P2P on for these cards from the next boot \(.*\): sudo .*/p2p-enable.sh --yes $A $B\$"
   echo 1 >"$FAKE/integrity-rc"
   sh_ p2p-check.sh --integrity

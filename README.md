@@ -30,7 +30,7 @@ patch: it can hang the machine or corrupt memory.
 - Linux kernel 7.0.14 (Proxmox), NVIDIA driver userspace 615.71.09
 
 If you tried it on other cards or another platform, please file a
-[compatibility report](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/new?template=compatibility-report.md)
+[compatibility report](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/new?template=compatibility-report.md)
 with the report file of `p2p-check.sh --integrity`.
 
 ## Which chips
@@ -89,7 +89,7 @@ but with forced P2P keys (`ForceP2P`, `RMForceP2PType`), the stock driver report
 (`cudaDeviceCanAccessPeer` 1) while the copies silently lost data. Both were reported by tronx2100 on an RTX 5060 Ti
 16 GB (GB206) in [geforce-bar1-resize#4](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/4), where
 static-BAR1 P2P worked again with the key. The cause, the formula for the key's value and the geforce-bar1-resize
-config: [driver-option.md](https://github.com/noon-at-cgn/geforce-bar1-resize/blob/main/docs/driver-option.md#static-bar1-on-a-card-whose-bar1-equals-vram).
+config: [driver-option.md](https://github.com/Cinderella-Man/geforce-bar1-resize/blob/main/docs/driver-option.md#static-bar1-on-a-card-whose-bar1-equals-vram).
 
 `not supported` comes with the reason. Among them:
 
@@ -109,7 +109,7 @@ Such a board therefore loses its stock P2P here unless it meets the dynamic rout
 ## Requirements
 
 - A BAR1 at least as large as VRAM on each card, from
-  [geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize), with `RMForceStaticBar1=0` set for each
+  [geforce-bar1-resize](https://github.com/Cinderella-Man/geforce-bar1-resize), with `RMForceStaticBar1=0` set for each
   card (its `zz-geforce-bar1-resize.conf`). The NVIDIA driver must load from the root file system. Some cards need
   `driver_option=on` for this (see below).
 - NVIDIA userspace (libcuda, nvidia-smi) of exactly 615.71.09, and a stock 615.71.09 kernel module for the fallback.
@@ -274,7 +274,7 @@ On top of dingiv's dynamic BAR1 branch, this repository adds:
 ### Build
 
 ```sh
-git clone https://github.com/noon-at-cgn/geforce-dynbar1-p2p && cd geforce-dynbar1-p2p
+git clone https://github.com/Cinderella-Man/geforce-dynbar1-p2p && cd geforce-dynbar1-p2p
 make modules -j"$(nproc)"
 (cd kernel-open && sha256sum nvidia*.ko > SHA256SUMS)    # the pins the scripts check
 ```
