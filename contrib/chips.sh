@@ -167,6 +167,37 @@ ioh_split() {
   [ "${ra%:*}" != "${rb%:*}" ] || return 1
   echo "$ra and $rb"
 }
+# Intel client CPUs (Core, and the Xeon E3, E and W-1x00 on the same dies) from Sandy Bridge on, as family:model: the
+# driver's list (p2p_caps.c, _p2pIsIntelClientCpu), named as in Linux's arch/x86/include/asm/intel-family.h. Sandy,
+# Ivy Bridge; Haswell, -L, -G; Broadwell, -G; Skylake-L, Skylake; Kaby Lake-L, Kaby Lake (with Amber, Coffee, Whiskey
+# Lake); Comet Lake, -L; Cannon Lake-L; Ice Lake, -L; Rocket Lake; Tiger Lake-L, Tiger Lake; Lakefield; Alder Lake, -L;
+# Raptor Lake, -P, -S; Bartlett Lake; Meteor Lake, -L; Arrow Lake-H, Arrow Lake, -U; Lunar Lake-M; Panther Lake-L;
+# Wildcat Lake-L; Nova Lake, -L (family 18). Server dies with their HEDT and workstation parts (X99 with a Xeon E5 v4
+# is family 6, model 0x4f), Atom parts and newer models are not in it.
+INTEL_CLIENT_CPUS="6:0x2a 6:0x3a 6:0x3c 6:0x45 6:0x46 6:0x3d 6:0x47 6:0x4e 6:0x5e 6:0x8e 6:0x9e 6:0xa5 6:0xa6 6:0x66
+6:0x7d 6:0x7e 6:0xa7 6:0x8c 6:0x8d 6:0x8a 6:0x97 6:0x9a 6:0xb7 6:0xba 6:0xbf 6:0xd7 6:0xac 6:0xaa 6:0xc5 6:0xc6 6:0xb5
+6:0xbd 6:0xcc 6:0xd5 18:0x01 18:0x03"
+# intel_client_cpu: true when /proc/cpuinfo names an Intel CPU of that list; prints "family F, model 0xMM".
+intel_client_cpu() {
+  local v f m k
+  read -r v f m < <(awk -F': *' '$1 ~ /^vendor_id/ { v = $2 } $1 ~ /^cpu family/ { f = $2 }
+    $1 ~ /^model[[:space:]]*$/ { m = $2 } /^$/ && v != "" { exit } END { print v, f, m }' /proc/cpuinfo 2>/dev/null)
+  [ "$v" = GenuineIntel ] && [[ $f =~ ^[0-9]+$ ]] && [[ $m =~ ^[0-9]+$ ]] || return 1
+  printf -v k '%d:0x%02x' "$f" "$m"
+  [[ " ${INTEL_CLIENT_CPUS//$'\n'/ } " == *" $k "* ]] || return 1
+  echo "family ${k%%:*}, model ${k#*:}"
+}
+# intel_client_split <address A> <address B>: true when the cards sit below two different Intel root ports (so no PCIe
+# switch in common) of an Intel client CPU, which does not route peer reads between its root ports; the driver refuses
+# such a pair (TNS) unless ForceP2P is set. Prints the two root ports and the CPU.
+intel_client_split() {
+  local ra rb cpu
+  ra=$(root_port "$1") rb=$(root_port "$2")
+  [ -n "$ra" ] && [ -n "$rb" ] && [ "$ra" != "$rb" ] || return 1
+  [ "$(rd "/sys/bus/pci/devices/$ra/vendor")" = 8086 ] && [ "$(rd "/sys/bus/pci/devices/$rb/vendor")" = 8086 ] || return 1
+  cpu=$(intel_client_cpu) || return 1
+  echo "$ra and $rb of an Intel client CPU ($cpu)"
+}
 
 # pair_verdict <per-device string> <address A> <address B>: sets V_STATE and V_TEXT. V_STATE:
 #   verified    both cards RTX 3080 20GB, P2P on by default
@@ -207,6 +238,13 @@ pair_verdict() {
     V_TEXT+=" cross the link between the CPUs, slower than copies through host memory (0.23 GB/s peer writes in a"
     V_TEXT+=" report on a Xeon E7 v4), so the driver refuses it as NVIDIA's own does: TNS in nvidia-smi topo -p2p."
     V_TEXT+=" Put cards that exchange data on one socket)"
+    return 0
+  fi
+  if rps=$(intel_client_split "$a" "$b"); then
+    V_TEXT="not supported ($chips: the cards sit on root ports $rps, no PCIe switch in common; such a CPU"
+    V_TEXT+=" routes peer writes between its root ports but not peer reads, so CUDA kernels would read wrong data from"
+    V_TEXT+=" the peer (NVIDIA: Intel client CPUs only support PCIe P2P writes), and the driver refuses the pair: TNS"
+    V_TEXT+=" in nvidia-smi topo -p2p. Cards below one PCIe switch are not refused)"
     return 0
   fi
   for g in "$a" "$b"; do

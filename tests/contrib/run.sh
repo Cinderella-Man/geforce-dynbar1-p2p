@@ -16,11 +16,12 @@
 # Output: one PASS/FAIL/SKIP line per case. Exit status: the number of failed cases (at most 125).
 #
 # How the scripts see the fake tree: they run as copies in $WORK/src in which only these paths are rewritten to
-# $WORK/fake/...: /sys/, /proc/driver/nvidia/, /proc/cmdline, /lib/modules/, /lib/firmware, /var/lib/geforce-dynbar1-p2p,
-# /var/backups/, /etc/geforce-bar1-resize.conf, /run/modprobe.d and /usr/local/cuda (checked by reversing it). $WORK/bin
-# comes first in PATH: `id -u` prints 0, nvidia-smi, modprobe, modinfo, dmesg, lspci, lsmod, udevadm, rmmod, insmod and
-# geforce-bar1-resize are stand-ins. insmod, rmmod and modprobe (loading) keep /sys/module up to date; a module's insmod
-# appends $FAKE/klog-<module> (if there is one) to the kernel log; udevadm calls go to $FAKE/udev.
+# $WORK/fake/...: /sys/, /proc/driver/nvidia/, /proc/cmdline, /proc/cpuinfo, /lib/modules/, /lib/firmware,
+# /var/lib/geforce-dynbar1-p2p, /var/backups/, /etc/geforce-bar1-resize.conf, /run/modprobe.d and /usr/local/cuda
+# (checked by reversing it); the fake /proc/cpuinfo is a Xeon E5 v4 (the tested platform) unless a case sets one.
+# $WORK/bin comes first in PATH: `id -u` prints 0, nvidia-smi, modprobe, modinfo, dmesg, lspci, lsmod, udevadm, rmmod,
+# insmod and geforce-bar1-resize are stand-ins. insmod, rmmod and modprobe (loading) keep /sys/module up to date; a
+# module's insmod appends $FAKE/klog-<module> (if there is one) to the kernel log; udevadm calls go to $FAKE/udev.
 set -u
 export LC_ALL=C
 
@@ -42,7 +43,7 @@ FAKE=$WORK/fake SRC=$WORK/src BIN=$WORK/bin
 export FAKE GBR_CONF=$FAKE/etc/geforce-bar1-resize.conf
 
 # --- copies with only the system paths substituted ---------------------------------------------------------------------
-PATHS=(/sys/ /proc/driver/nvidia/ /proc/cmdline /lib/modules/ /lib/firmware /var/lib/geforce-dynbar1-p2p /var/backups/ /etc/geforce-bar1-resize.conf /run/modprobe.d /usr/local/cuda)
+PATHS=(/sys/ /proc/driver/nvidia/ /proc/cmdline /proc/cpuinfo /lib/modules/ /lib/firmware /var/lib/geforce-dynbar1-p2p /var/backups/ /etc/geforce-bar1-resize.conf /run/modprobe.d /usr/local/cuda)
 subst() { local a=() p; for p in "${PATHS[@]}"; do a+=(-e "s|$p|$FAKE$p|g"); done; sed "${a[@]}" "$1"; }
 unsubst() { local a=() p; for p in "${PATHS[@]}"; do a+=(-e "s|$FAKE$p|$p|g"); done; sed "${a[@]}" "$1"; }
 mkdir -p "$SRC"
@@ -156,6 +157,16 @@ reset_fake() {
   : >"$FAKE/dmesg"; : >"$FAKE/modprobe-c"; : >"$FAKE/calls"; : >"$FAKE/gbr-cards"; : >"$FAKE/proc/cmdline"; : >"$FAKE/udev"
   fw "$FAKE/lib/firmware" gsp_ga10x.bin ucodes_ga10x.bin gsp_tu10x.bin ucodes_tu10x.bin
   printf '%s\n' "| 0    X     OK" >"$FAKE/smi/topo"
+  cpuinfo GenuineIntel 6 79 "Intel(R) Xeon(R) CPU E5 v4 (stand-in)"
+}
+# cpuinfo VENDOR FAMILY MODEL NAME: the fake /proc/cpuinfo, two logical CPUs (family and model in decimal, as the kernel
+# prints them).
+cpuinfo() {
+  local n
+  for n in 0 1; do
+    printf 'processor\t: %s\nvendor_id\t: %s\ncpu family\t: %s\nmodel\t\t: %s\nmodel name\t: %s\nstepping\t: 1\n\n' \
+      "$n" "$1" "$2" "$3" "$4"
+  done >"$FAKE/proc/cpuinfo"
 }
 # the udevadm calls so far, |-separated; the file stop_blocked writes to block every nvidia module
 udev_calls() { tr '\n' '|' <"$FAKE/udev"; }
@@ -1081,6 +1092,67 @@ c27() {
   check "a transfer over its own limit: timed out and STOPPED, as before" eq "$(grep -c "^FAIL integrity $A <-> $B: timed out" "$CDIR/out")/$(grep -c '^STOPPED after the timeout' "$CDIR/out")" "1/1"
 }
 run_case 27-integrity-slow "--integrity: the run limit reached after clean cases is incomplete, not a hang" c27
+
+c28() {
+  # an outside report (noon-at-cgn/geforce-dynbar1-p2p#9): two RTX 3090 on the CPU root ports 8086:4c01 and 8086:4c07
+  # of a Core i7-11700K (Rocket Lake, family 6, model 0xa7), no switch: peer loads read wrong data, as Intel client CPUs
+  # do not route peer reads between root ports. The driver refuses such pairs (TNS), not those below one switch
+  local E=0000:03:00.0 F=0000:04:00.0 pd v sw p
+  local rkl="11th Gen Intel(R) Core(TM) i7-11700K @ 3.60GHz"
+  cfg "" ""
+  pd="pci=$A;RMForceStaticBar1=0;pci=$B;RMForceStaticBar1=0;pci=$E;RMForceStaticBar1=0;pci=$F;RMForceStaticBar1=0;"
+  v() { lib "pair_verdict '$1' $2 $3; echo \"\$V_STATE|\$V_TEXT\""; cat "$CDIR/out"; }
+  two_root_ports() {
+    reset_fake; card $A 2204 Ampere 24576; card $B 2204 Ampere 24576
+    on_root_port 0000:00:01.0 8086 4c01 $A; on_root_port 0000:00:01.2 8086 4c07 $B
+  }
+  two_root_ports; cpuinfo GenuineIntel 6 167 "$rkl"
+  lib "intel_client_cpu"
+  check "intel_client_cpu: Rocket Lake, from /proc/cpuinfo" eq "$RC/$(cat "$CDIR/out")" "0/family 6, model 0xa7"
+  v=$(v "$pd" $A $B)
+  check "two root ports of a Rocket Lake CPU: not supported" eq "${v%%|*}" unsupported
+  check "  names both root ports and the CPU" eq "$(grep -o 'sit on root ports [^;]*' <<<"$v")" \
+    "sit on root ports 0000:00:01.0 and 0000:00:01.2 of an Intel client CPU (family 6, model 0xa7), no PCIe switch in common"
+  check "  says why and that the driver refuses it (TNS)" eq "$(grep -c "but not peer reads, .* the driver refuses the pair: TNS in nvidia-smi topo -p2p" <<<"$v")" 1
+  cpuinfo GenuineIntel 18 1 "Intel(R) Core(TM) Ultra (stand-in)"
+  check "Nova Lake (family 18, model 0x01): not supported" eq "$(v "$pd" $A $B | grep -o 'unsupported|.*(family 18, model 0x01)')" \
+    "unsupported|not supported (GA102 + GA102: the cards sit on root ports 0000:00:01.0 and 0000:00:01.2 of an Intel client CPU (family 18, model 0x01)"
+  cpuinfo GenuineIntel 6 79 "Intel(R) Xeon(R) CPU E5 v4 (stand-in)"
+  check "the same pair on a Xeon E5 v4 (family 6, model 0x4f): on by default" eq "$(v "$pd" $A $B | cut -d'|' -f1)" default
+  cpuinfo GenuineIntel 6 85 "Intel(R) Xeon(R) W-2295 (stand-in)"
+  check "on a Skylake-W Xeon W-2200 (family 6, model 0x55): on by default" eq "$(v "$pd" $A $B | cut -d'|' -f1)" default
+  reset_fake; cpuinfo AuthenticAMD 25 33 "AMD Ryzen 9 5950X (stand-in)"
+  card $A 2204 Ampere 24576; card $B 2204 Ampere 24576
+  on_root_port 0000:00:01.1 1022 1483 $A; on_root_port 0000:00:03.1 1022 1483 $B
+  check "AMD CPU and root ports: on by default" eq "$(v "$pd" $A $B | cut -d'|' -f1)" default
+  # both cards below one PCIe switch (10b5:8747) on one root port of the Rocket Lake CPU: their traffic turns there
+  reset_fake; cpuinfo GenuineIntel 6 167 "$rkl"
+  card $E 2204 Ampere 24576; card $F 2204 Ampere 24576
+  on_root_port 0000:00:01.0 8086 4c01
+  sw=$FAKE/sys/devices/pci0000:00/0000:00:01.0/0000:01:00.0
+  mkdir -p "$sw"; echo 0x10b5 >"$sw/vendor"; echo 0x8747 >"$sw/device"
+  for p in "0000:02:00.0 $E" "0000:02:01.0 $F"; do
+    set -- $p
+    mkdir -p "$sw/$1"; mv "$FAKE/sys/bus/pci/devices/$2" "$sw/$1/$2" && ln -sfn "$sw/$1/$2" "$FAKE/sys/bus/pci/devices/$2"
+  done
+  lib "root_port $E; root_port $F"
+  check "root_port: the root port above the switch for both cards" eq "$(tr '\n' ' ' <"$CDIR/out")" "0000:00:01.0 0000:00:01.0 "
+  check "both cards below one switch on a Rocket Lake CPU: on by default" eq "$(v "$pd" $E $F | cut -d'|' -f1)" default
+  # the check and --integrity on the refused pair: TNS is expected, the pair is skipped
+  two_root_ports; cpuinfo GenuineIntel 6 167 "$rkl"
+  cfg "$A $B" ""
+  full_setup "pci=$A;RMForceStaticBar1=0;pci=$B;RMForceStaticBar1=0;" TNS
+  sh_ p2p-check.sh --pairs
+  check "--pairs: the refused pair with both root ports" out_has "^$A <-> $B: not supported \(GA102 \+ GA102: the cards sit on root ports 0000:00:01.0 and 0000:00:01.2 of an Intel client CPU"
+  sh_ p2p-check.sh
+  check "the check: TNS for the refused pair is no FAIL" out_has "^topo -p2p r $A <-> $B: TNS \(pair unsupported: no expectation\)\$"
+  check "  SETUP OK, DATA NOT CHECKED" eq "$RC/$(grep -c '^SETUP OK, DATA NOT CHECKED: ' "$CDIR/out")" "0/1"
+  standin_integrity
+  sh_ p2p-check.sh --integrity
+  check "--integrity: the refused pair is skipped, not run" out_has "^SKIP $A <-> $B: not tested \(the pair is unsupported\)\$"
+  check "  the report's CPU line from /proc/cpuinfo" out_has "^CPU: 11th Gen Intel\(R\) Core\(TM\) i7-11700K @ 3.60GHz; board: "
+}
+run_case 28-intel-client-cpu "pairs on two root ports of an Intel client CPU refused (TNS), not below one switch: verdict, check, --integrity" c28
 
 c10() {
   card $A 2206; card $B 2206; card $C 2206

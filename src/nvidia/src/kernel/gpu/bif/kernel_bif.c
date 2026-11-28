@@ -1187,7 +1187,11 @@ _kbifInitRegistryOverrides
     // (p2p_caps.c); it was tested on one platform only (X99, Xeon E5 v4, two
     // CPU root ports, no switch). Stock's Intel I/O hub check (GPUs on two
     // CPU sockets) is kept: p2pGetCapsStatus repeats it unless the user sets
-    // ForceP2P. Other GPUs keep the stock default.
+    // ForceP2P. So is the part of stock's host-system check that matters on
+    // Intel client CPUs, which do not route peer reads between root ports:
+    // p2pGetCapsStatus refuses GPUs on two of their root ports, no switch in
+    // common, unless the user sets ForceP2P. Other GPUs keep the stock
+    // default.
     //
     pKernelBif->p2pOverride = BIF_P2P_NOT_OVERRIDEN;
     if (bDynBar1P2PArmed)

@@ -551,6 +551,137 @@ _p2pIsForceP2PRegkeySet(NvU32 gpuMask)
     return NV_FALSE;
 }
 
+//
+// 3080-20g: is the CPU an Intel client part (Core, and the Xeon E3, E and
+// W-1x00 built on the same dies) from Sandy Bridge on? NVIDIA: "Intel client
+// CPUs are known to only support PCIe P2P writes"
+// (NVIDIA/open-gpu-kernel-modules#1253, 2026-07-21); Intel's client
+// datasheets (e.g. 4th generation Core desktop, Vol. 1) list only posted
+// writes between the PCI Express ports ("no peer-to-peer read traffic").
+//
+// Family and model are CPUID's, read at RM init (RmInitCpuInfo, cpu.c; the
+// model includes the extended model bits), as objClBuildPcieAtomicsAllowList
+// (chipset_pcie.c) uses them. The models are those of Linux's
+// arch/x86/include/asm/intel-family.h, with its names. Not in the list, so
+// not refused: the server dies and their HEDT and workstation parts (Sandy
+// Bridge-E/EP to Broadwell-E/EP/EX, such as X99 with a Xeon E5 v4, model 0x4F,
+// where this route passed the integrity test; Skylake-X/SP and later Xeon,
+// Xeon W-2x00/3x00, Core X), the Atom and other small-core parts (such as
+// Alder Lake-N), and client models newer than the list. Family 18 is Nova
+// Lake here; another vendor's family 18 (AMD Llano) never has the Intel root
+// ports the caller also requires.
+//
+static NvBool
+_p2pIsIntelClientCpu(void)
+{
+    OBJSYS *pSys = SYS_GET_INSTANCE();
+
+    if (pSys->cpuInfo.family == 18)
+    {
+        return (pSys->cpuInfo.model == 0x01) ||     // Nova Lake
+               (pSys->cpuInfo.model == 0x03);       // Nova Lake-L
+    }
+
+    if (pSys->cpuInfo.family != 6)
+        return NV_FALSE;
+
+    switch (pSys->cpuInfo.model)
+    {
+        case 0x2A:  // Sandy Bridge
+        case 0x3A:  // Ivy Bridge
+        case 0x3C:  // Haswell
+        case 0x45:  // Haswell-L
+        case 0x46:  // Haswell-G
+        case 0x3D:  // Broadwell
+        case 0x47:  // Broadwell-G
+        case 0x4E:  // Skylake-L
+        case 0x5E:  // Skylake
+        case 0x8E:  // Kaby Lake-L (also Amber, Coffee, Whiskey Lake-L)
+        case 0x9E:  // Kaby Lake (also Coffee Lake)
+        case 0xA5:  // Comet Lake
+        case 0xA6:  // Comet Lake-L
+        case 0x66:  // Cannon Lake-L
+        case 0x7D:  // Ice Lake
+        case 0x7E:  // Ice Lake-L
+        case 0xA7:  // Rocket Lake
+        case 0x8C:  // Tiger Lake-L
+        case 0x8D:  // Tiger Lake
+        case 0x8A:  // Lakefield
+        case 0x97:  // Alder Lake
+        case 0x9A:  // Alder Lake-L
+        case 0xB7:  // Raptor Lake
+        case 0xBA:  // Raptor Lake-P
+        case 0xBF:  // Raptor Lake-S
+        case 0xD7:  // Bartlett Lake
+        case 0xAC:  // Meteor Lake
+        case 0xAA:  // Meteor Lake-L
+        case 0xC5:  // Arrow Lake-H
+        case 0xC6:  // Arrow Lake
+        case 0xB5:  // Arrow Lake-U
+        case 0xBD:  // Lunar Lake-M
+        case 0xCC:  // Panther Lake-L
+        case 0xD5:  // Wildcat Lake-L
+            return NV_TRUE;
+        default:
+            return NV_FALSE;
+    }
+}
+
+//
+// 3080-20g: do two GPUs of the mask sit below two different Intel root ports
+// of an Intel client CPU (_p2pIsIntelClientCpu)? Such a CPU forwards peer
+// writes between its root ports but not peer reads. In an outside report
+// (noon-at-cgn/geforce-dynbar1-p2p#9: two RTX 3090 on the CPU root ports
+// 8086:4c01 and 8086:4c07 of a Core i7-11700K, no switch) peer copies and
+// kernel stores were byte-exact, while kernel loads through the peer pointer
+// returned wrong data for every word, with no Xid, AER or DMAR line.
+//
+// GPUs below one root port, that is below a PCIe switch they have in common,
+// are not affected: their peer traffic turns at the switch and never reaches
+// the CPU. This is the switch test here, rather than the PCIe walk's
+// bCommonPciSwitchFound: the forced ForceP2P default of armed GPUs ends the
+// walk before it looks (_kp2pCapsCheckStatusOverridesForPcie), and the walk
+// counts only the switches of its allow list (pcie_switch_ref.h). Only GPUs
+// whose root port is known and Intel's count, as in _p2pIsAcrossIntelIoh: a
+// GPU without one (as in most VMs) is not refused. Sets the two GPUs when it
+// is true.
+//
+static NvBool
+_p2pIsAcrossIntelClientRootPorts(NvU32 gpuMask, OBJGPU **ppGpu0, OBJGPU **ppGpu1)
+{
+    NvU32   gpuInstance = 0;
+    OBJGPU *pGpu;
+    OBJGPU *pRefGpu = NULL;
+
+    if (!_p2pIsIntelClientCpu())
+        return NV_FALSE;
+
+    while ((pGpu = gpumgrGetNextGpu(gpuMask, &gpuInstance)) != NULL)
+    {
+        if (!pGpu->gpuClData.rootPort.addr.valid ||
+            (pGpu->gpuClData.rootPort.VendorID != PCI_VENDOR_ID_INTEL))
+        {
+            continue;
+        }
+
+        if (pRefGpu == NULL)
+        {
+            pRefGpu = pGpu;
+        }
+        else if ((pRefGpu->gpuClData.rootPort.addr.domain != pGpu->gpuClData.rootPort.addr.domain) ||
+                 (pRefGpu->gpuClData.rootPort.addr.bus    != pGpu->gpuClData.rootPort.addr.bus)    ||
+                 (pRefGpu->gpuClData.rootPort.addr.device != pGpu->gpuClData.rootPort.addr.device) ||
+                 (pRefGpu->gpuClData.rootPort.addr.func   != pGpu->gpuClData.rootPort.addr.func))
+        {
+            *ppGpu0 = pRefGpu;
+            *ppGpu1 = pGpu;
+            return NV_TRUE;
+        }
+    }
+
+    return NV_FALSE;
+}
+
 /**
  * @brief Check GPU Pcie mailbox P2P capability
  *
@@ -1204,6 +1335,39 @@ p2pGetCapsStatus
                                  gpuGetInstance(pIohGpu0), gpuGetInstance(pIohGpu1));
             P3_PROBE(P3_TAG_PEERQ, "IOH split: GPU%u <-> GPU%u, TNS",
                      gpuGetInstance(pIohGpu0), gpuGetInstance(pIohGpu1));
+            return NV_OK;
+        }
+    }
+
+    //
+    // 3080-20g: GPUs on two root ports of an Intel client CPU, with no PCIe
+    // switch in common (_p2pIsAcrossIntelClientRootPorts). Such a CPU does not
+    // route peer reads between its root ports, and kernel loads through the
+    // peer pointer silently read wrong data. Stock grants BAR1 P2P reads only
+    // with a common switch, an AMD Ryzen or a Sapphire Rapids Xeon
+    // (_p2pCapsGetHostSystemStatusOverPcieBar1), a check the forced ForceP2P
+    // default of armed GPUs skips. Write-only P2P is no way out: CUDA offers
+    // no peer access without reads (with ForceP2P=0x210, reads off and writes
+    // on, cudaDeviceCanAccessPeer was 0 on that machine). So refuse the pair
+    // as the I/O hub split above: TNS, no connectivity, copies staged through
+    // host memory. A ForceP2P registry key set by the user overrides it.
+    //
+    {
+        OBJGPU *pClientGpu0 = NULL;
+        OBJGPU *pClientGpu1 = NULL;
+
+        if (_p2pIsAcrossIntelClientRootPorts(gpuMask, &pClientGpu0, &pClientGpu1) &&
+            !_p2pIsForceP2PRegkeySet(gpuMask))
+        {
+            *pP2PReadCapStatus  = NV0000_P2P_CAPS_STATUS_IOH_TOPOLOGY_NOT_SUPPORTED;
+            *pP2PWriteCapStatus = NV0000_P2P_CAPS_STATUS_IOH_TOPOLOGY_NOT_SUPPORTED;
+            dynBar1P2PLogRefusal(pClientGpu0,
+                                 "peer on another root port of an Intel client CPU, which does not "
+                                 "route peer reads between root ports (loads would read wrong data); "
+                                 "ForceP2P overrides",
+                                 gpuGetInstance(pClientGpu0), gpuGetInstance(pClientGpu1));
+            P3_PROBE(P3_TAG_PEERQ, "Intel client CPU root ports: GPU%u <-> GPU%u, TNS",
+                     gpuGetInstance(pClientGpu0), gpuGetInstance(pClientGpu1));
             return NV_OK;
         }
     }

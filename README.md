@@ -203,8 +203,10 @@ P2P is on by default for pairs of GA102 GPUs (detected by chip family). Other ch
 as stock.
 
 Like every consumer P2P patch, on a card with the route on (GA102, or opted in) it skips NVIDIA's chipset, topology and
-host checks, all but one: two cards on two Intel CPU sockets of the older server generations stay refused, as in stock
-([below](#slow-p2p-across-cpu-sockets)). Tested only on X99 / Xeon E5 v4, two CPU root ports, no switch, `iommu=pt`.
+host checks, all but two: two cards on two Intel CPU sockets of the older server generations stay refused, as in stock
+([below](#slow-p2p-across-cpu-sockets)), and so do two cards on two root ports of an Intel client CPU
+([below](#intel-client-cpus-no-peer-reads-between-root-ports)). Tested only on X99 / Xeon E5 v4, two CPU root ports, no
+switch, `iommu=pt`.
 
 ### When a pair is refused
 
@@ -216,8 +218,10 @@ A pair is refused when either card:
 - has BAR1 smaller than VRAM,
 - or has a non-zero `nv_dynbar1_calib`/`nv_dynbar1_delta`.
 
-It is also refused when `RMForceP2PType`/`RMPcieP2PType` excludes BAR1 P2P, and when the two cards sit on two Intel CPU
-sockets of the Sandy Bridge-EP to Broadwell-EP/EX generations ([below](#slow-p2p-across-cpu-sockets)).
+It is also refused when `RMForceP2PType`/`RMPcieP2PType` excludes BAR1 P2P, when the two cards sit on two Intel CPU
+sockets of the Sandy Bridge-EP to Broadwell-EP/EX generations ([below](#slow-p2p-across-cpu-sockets)), and when they sit
+on two root ports of an Intel client CPU with no PCIe switch in common
+([below](#intel-client-cpus-no-peer-reads-between-root-ports)).
 
 A refused pair gets no peer access (`cudaDeviceCanAccessPeer` 0, copies staged through the host). The kernel log gets
 rate-limited `DynBar1P2P:` error lines naming the card and the reason.
@@ -252,6 +256,33 @@ nvidia-smi topo -m
 
 `SYS` between two GPUs means across sockets; `PHB`, `PXB` or `PIX` means one socket. `lspci -tv` shows the root
 port above each card, and `cat /sys/bus/pci/devices/<card>/numa_node` its socket.
+
+### Intel client CPUs: no peer reads between root ports
+
+Intel's client CPUs (Core, and the Xeon E3, E and W-1x00 built on the same dies) forward peer writes between their
+PCIe root ports, but not peer reads. NVIDIA says so in
+[NVIDIA/open-gpu-kernel-modules#1253](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1253#issuecomment-5035433619):
+"Intel client CPUs are known to only support PCIe P2P writes." An outside report,
+[noon-at-cgn/geforce-dynbar1-p2p#9](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/9), shows what that did
+with this driver: two RTX 3090 on the CPU root ports of a Core i7-11700K (Z590, no switch) got `OK` in
+`nvidia-smi topo -p2p` and peer access in CUDA, peer copies and kernel stores were byte-exact, but kernel loads
+through the peer pointer returned wrong data for every word, with no Xid, AER or DMAR line. Write-only P2P is no way
+out: with `ForceP2P=0x210` (reads off, writes on) CUDA offered no peer access at all.
+
+NVIDIA's stock driver grants BAR1 P2P reads only to cards below a common PCIe switch, or on an AMD Ryzen or a Sapphire
+Rapids Xeon. Up to `44562b5` this driver skipped that check with the rest. It now refuses a pair whose cards sit below
+two different Intel root ports of an Intel client CPU: `TNS` in `nvidia-smi topo -p2p`, no peer access, copies staged
+through host memory, a `DynBar1P2P: ... root port of an Intel client CPU` line in the kernel log, and `not supported`
+with both root ports and the CPU's family and model in `p2p-check.sh --pairs`. Cards below one PCIe switch (on one root
+port) are not refused: their peer traffic turns at the switch. A `ForceP2P` set by the user overrides the refusal, as
+for the CPU sockets above.
+
+The driver tells a client CPU by its CPUID family and model: the client models from Sandy Bridge to Panther Lake,
+Wildcat Lake and Nova Lake, named as in Linux's `intel-family.h` (the list is in `p2p_caps.c` and `contrib/chips.sh`).
+Not refused: the server dies and the HEDT and workstation parts built on them (X99 with a Xeon E5 v4, where this driver
+passed the integrity test; Core X; Xeon W-2x00, W-3x00 and later), Atom-based parts such as Alder Lake-N, client
+models newer than the list, and VMs whose root ports are not Intel's. There, `p2p-check.sh --integrity` is the test:
+`load MISMATCH` with byte-exact `push`, `pull` and `store` points to the same limitation.
 
 ### Changes on top of dingiv's branch
 
