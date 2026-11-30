@@ -103,7 +103,7 @@ smi_arch() {
 # (why the chip is unknown).
 chip_check() {
   local d=/sys/bus/pci/devices/$1 dev smi
-  C_IDS=$(card_ids "$1") C_CHIP="" C_CLASS=unknown C_WHY=""
+  C_IDS=$(card_ids "$1") C_CHIP="" C_CLASS=unknown C_WHY="" C_NAME=""
   if [ "$(rd "$d/vendor")" != 10de ]; then C_WHY="no NVIDIA device at $1"; return 0; fi
   case $(rd "$d/class") in 0300* | 0302*) ;; *) C_WHY="$1 is not a display or 3D controller"; return 0 ;; esac
   dev=$(rd "$d/device")
@@ -117,6 +117,11 @@ chip_check() {
   # upstream's (2206 memory-modded to 20 GB) and the compatibility reports of noon-at-cgn/geforce-dynbar1-p2p (2203,
   # 2204, 2205, 2206, 2208); the list is in the README
   case $dev in 2203 | 2204 | 2205 | 2206 | 2208 | 220a) [ "$C_CHIP" != GA102 ] || C_CLASS=verified ;; esac
+  # the card's name for the lines the scripts print (one device id can be two cards: 2206 is the RTX 3080 at 10 or 20 GB)
+  [ "$C_CLASS" != verified ] || case $dev in
+    2203) C_NAME="RTX 3090 Ti" ;; 2204) C_NAME="RTX 3090" ;; 2205) C_NAME="RTX 3080 Ti 20GB" ;;
+    2206) C_NAME="RTX 3080 (10 or 20 GB)" ;; 2208) C_NAME="RTX 3080 Ti" ;; 220a) C_NAME="RTX 3080 12 GB" ;;
+  esac
 }
 
 # card_key <per-device string> <address> <key>: the value the driver uses (the last one in the card's group), or

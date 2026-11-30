@@ -4,7 +4,7 @@
 # Stand-in tests of the scripts in contrib/: chip detection, pair verdicts, card_ok (the contract geforce-bar1-resize's
 # tests rely on), the old contrib/3080-20g/ entry points, p2p-check.sh (--pairs, the check, --integrity), p2p-enable.sh,
 # the p2p-load.sh plan, its GSP firmware gate, its stop after an RM init failure and its handover to p2p-rollback.sh
-# with udev paused, p2p-install.sh's firmware gate and depmod.d checks, the check that modprobe resolves to the boot
+# with udev paused, p2p-install.sh's firmware gate, depmod.d checks, card names and package-hold warning, the check that modprobe resolves to the boot
 # install, and the integrity build script, against a fake /sys tree, a fake /lib/firmware, fake depmod.d directories, a
 # fake nvidia-smi, modprobe -c, modinfo, dmesg and geforce-bar1-resize. No GPU, driver or real system file is touched;
 # nothing is written outside $WORK.
@@ -66,6 +66,8 @@ stub id "[ \"\${1:-}\" = -u ] && { echo 0; exit 0; }; exec $REAL_ID \"\$@\""
 stub uname "[ \"\$*\" = -r ] && { echo stand-in; exit 0; }; exec $REAL_UNAME \"\$@\""
 stub dmesg 'cat "$FAKE/dmesg" 2>/dev/null; exit 0'
 stub udevadm 'echo "udevadm $*" >>"$FAKE/udev"'
+# the packages (p2p-install.sh's hold warning): $FAKE/dpkg-query holds dpkg-query -W's lines (two status letters, name)
+stub dpkg-query 'cat "$FAKE/dpkg-query" 2>/dev/null; exit 0'
 stub lsmod 'echo "Module Size Used by"; for d in "$FAKE"/sys/module/*/; do [ -d "$d" ] && echo "$(basename "$d") 1 0"; done; exit 0'
 # modload MODULE SRCVERSION: the module is loaded (/sys/module/<name> with the parameters p2p-load.sh checks); its
 # kernel-log lines in $FAKE/klog-<name>, if any, go to the log
@@ -1292,6 +1294,27 @@ c31() {
   check "  with the field p2p-install.sh writes now (and depmod run): resolved, status 0" eq "$RC/$(grep -c '^PASS modprobe resolves' "$CDIR/out")" 0/4
 }
 run_case 31-check-resolves "p2p-check.sh: modprobe resolves each module to the boot install, else FAIL and why (depmod.d)" c31
+
+c32() {
+  # the verified cards by their own name (every one was printed as "RTX 3080 20GB"); a warning, not a refusal, when
+  # installed 615 packages are not held (the guide's step 3), as on a rig that ran the patched driver by hand for days
+  card $A 2204; card $B 2206; stock_loaded "$PD2"; cfg "$A $B" ""
+  sh_ p2p-install.sh --dry-run
+  check "2204 is named RTX 3090" out_has "^$A: GA102 [(]10de:2204[^)]*[)], RTX 3090, verified: P2P on by default\$"
+  check "2206 is named RTX 3080 (10 or 20 GB)" out_has "^$B: GA102 [(]10de:2206[^)]*[)], RTX 3080 [(]10 or 20 GB[)], verified"
+  check "no packages known to dpkg: no hold line" out_hasnt "held"
+  # held: the first letter h (apt-mark hold); installed: the second i; rc is removed, its configuration left
+  printf 'hi  nvidia-driver-615-open\nii  libnvidia-compute-615:i386\nii  linux-image-stand-in\nrc  nvidia-dkms-615-open\n' >"$FAKE/dpkg-query"
+  sh_ p2p-install.sh --dry-run
+  check "one of the two installed 615 packages not held: warned" out_has "^WARNING: 1 of the 2 installed 615 packages are not held"
+  check "  with the command that holds them" out_has "xargs sudo apt-mark hold\$"
+  check "  the dry run goes on to the plan" out_has "^modules.dep resolves:"
+  printf 'hi  nvidia-driver-615-open\nhi  libnvidia-compute-615:i386\nii  linux-image-stand-in\nrc  nvidia-dkms-615-open\n' >"$FAKE/dpkg-query"
+  sh_ p2p-install.sh --dry-run
+  check "all held: said, no warning" out_has "^the 2 installed 615 packages are held\$"
+  check "  no warning" out_hasnt "^WARNING"
+}
+run_case 32-install-names-hold "p2p-install.sh: verified cards by their name; a warning when installed 615 packages are not held" c32
 
 c10() {
   card $A 2206; card $B 2206; card $C 2206

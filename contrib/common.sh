@@ -88,7 +88,7 @@ preflight_chips() {
   for g in $GPUS; do
     chip_check "$g"
     case $C_CLASS in
-      verified) echo "$g: $C_CHIP ($C_IDS), RTX 3080 20GB, verified: P2P on by default" ;;
+      verified) echo "$g: $C_CHIP ($C_IDS), $C_NAME, verified: P2P on by default" ;;
       default) echo "$g: $C_CHIP ($C_IDS), P2P on by default, untested on this card: run p2p-check.sh --integrity once" ;;
       opt-in) echo "$g: $C_CHIP ($C_IDS), opt-in: P2P only with RMDynBar1P2PEnable=1 for the card (P2P_ENABLE=1 or p2p-enable.sh)" ;;
       stock) die "$g: $C_CHIP is GeForce Blackwell, whose BAR1 P2P NVIDIA's own driver already offers; remove it from GPUS" ;;

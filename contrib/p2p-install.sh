@@ -9,6 +9,8 @@
 # - Writes /etc/modprobe.d/zz-nvidia-p2p.conf with the options below; the per-card RMForceStaticBar1=0 line from
 #   geforce-bar1-resize stays where it is and must already be in place.
 # - Backs up what it replaces into /var/backups/p2p-modules/<time>/ (RESTORE.txt). Loads and unloads nothing.
+# - Warns when installed packages of the driver's branch (615) are not held: an upgrade to a newer 615 user space would
+#   leave these modules behind (nvidia-smi: "Driver/library version mismatch"). The guide's procedure holds them first.
 # Usage: p2p-install.sh --dry-run | --yes
 set -u
 # shellcheck source=common.sh
@@ -55,6 +57,19 @@ elif command -v lsinitrd >/dev/null; then initrd=$(lsinitrd "/boot/initramfs-$KV
 else initrd=; echo "note: no lsinitramfs or lsinitrd; check yourself that the initramfs holds no nvidia module"; fi
 ! grep -qE '(^|/)nvidia(-drm|-modeset|-uvm|-peermem)?\.ko' <<<"$initrd" ||
   die "the initramfs carries an nvidia module; the driver must load from the root file system, after the BAR1 resize"
+# the user space must stay at $VER (the P2P guide's procedure, step 3): installed packages of its branch that apt may
+# move. dpkg's own two letters: the second "i" is installed, the first "h" held (apt-mark hold sets it).
+if command -v dpkg-query >/dev/null; then
+  branch=${VER%%.*}
+  # shellcheck disable=SC2016  # dpkg-query's format, not the shell's
+  inst=$(dpkg-query -W -f '${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | awk -v b="$branch" 'substr($1, 2, 1) == "i" && $2 ~ b')
+  loose=$(awk 'substr($1, 1, 1) != "h" { print $2 }' <<<"$inst")
+  if [ -n "$loose" ]; then
+    echo "WARNING: $(wc -l <<<"$loose") of the $(wc -l <<<"$inst") installed $branch packages are not held; an upgrade to a newer $branch user"
+    echo "  space would leave these modules behind (nvidia-smi: Driver/library version mismatch). Hold them first:"
+    echo "  dpkg -l | awk '/^ii/ && \$2 ~ /$branch/ {print \$2}' | xargs sudo apt-mark hold"
+  elif [ -n "$inst" ]; then echo "the $(wc -l <<<"$inst") installed $branch packages are held"; fi
+fi
 echo "modules.dep resolves:"; resolution | sed 's/^/  /'
 
 echo "== backup to $BK"
