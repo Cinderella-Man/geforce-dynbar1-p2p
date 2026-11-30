@@ -239,6 +239,7 @@ boot_installed() {
   : >"$d/modules.dep"; echo "# Written by p2p-install.sh (stand-in)" >"$FAKE/etc/depmod.d/p2p.conf"
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
     echo "updates/p2p/$m.ko:" >>"$d/modules.dep"
+    # shellcheck disable=SC2001  # . and + both put in brackets at once (depmod's regular expression), as common.sh does
     echo "override $m ^$(sed 's/[.+]/[&]/g' <<<"$k")\$ updates/p2p" >>"$FAKE/etc/depmod.d/p2p.conf"
   done
 }

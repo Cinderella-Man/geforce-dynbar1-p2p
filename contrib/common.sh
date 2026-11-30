@@ -325,6 +325,7 @@ kver_matches() { [ "$1" = '*' ] || [[ $KVER =~ $1 ]]; }
 # kmod's shared/util.c). Fails for a kernel version with a blank, \, [, ] or ^.
 depmod_kver() {
   case $KVER in *[[:space:]\\\[\]^]*) return 1 ;; esac
+  # shellcheck disable=SC2001  # every one of several characters put in brackets at once: no ${var//} for that
   printf '^%s$\n' "$(sed 's/[.+*?(){}|$]/[&]/g' <<<"$KVER")"
 }
 # The modules p2p-install.sh writes an override line for, by file name: depmod compares <subdirectory>/<name> with the
