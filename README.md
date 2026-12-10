@@ -14,9 +14,10 @@ maintainers' machines and in compatibility reports (Tested on). For the other ch
 - Turing, the other Ampere chips and Ada are opt-in: you run the integrity test on your pair, then turn P2P on per card
   (Opt-in for other chips). Of these, GA106 (RTX 3060 12 GB) has one passing report.
 
-This is the 620.73.04 version. The 615.71.09 version stays on the branch
-[`615.71.09`](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/tree/615.71.09); the compatibility reports below
-ran on it, except the two rows that name 620.73.04.
+This is the 620.73.04 version. The last 615.71.09 version is commit
+[`b226eb0c`](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/tree/b226eb0cb299f1f8df6768789f7b89296b19175d) in
+this history (`git checkout b226eb0c`); the compatibility reports below ran on it, except the two rows that name
+620.73.04.
 
 Formerly `3080-20g-p2p`; GitHub redirects the old links.
 
