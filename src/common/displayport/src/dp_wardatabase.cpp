@@ -96,6 +96,12 @@ void ConnectorImpl::applyOuiWARs()
 
 void ConnectorImpl2x::applyOuiWARs()
 {
+    //
+    // The regkey only extends the SW auto-read WAR to any OUI.
+    // It does not bypass the DP tunneling or RM capability checks.
+    //
+    bool bSwAutoReadWarNeeded = main->getRegkeyDatabase().bEnableDpTunSwAutoReadWarAllSinks;
+
     switch (ouiId)
     {
         // Novatek Microelectronics Corp.
@@ -127,19 +133,19 @@ void ConnectorImpl2x::applyOuiWARs()
             break;
 
         //
-        // Realtek DP sink (OUI 00:E0:4C, ouiId 0x4CE000, device "Dp1.4").
+        // Realtek DP sink (OUI 00:E0:4C), any model.
         //
         case 0x4CE000:
-            if ((modelName[0] == 'D') && (modelName[1] == 'p') && (modelName[2] == '1') &&
-                (modelName[3] == '.') && (modelName[4] == '4') &&
-                hal->isDpInTunnelingSupported() &&
-                main->isDpTunnelingHwBugWarEnabled())
-            {
-                main->setDpWarFlag(NV0073_CTRL_DP_WAR_SW_AUTO_READ_ENABLE, true);
-                this->bSwAutoReadWarActive = true;
-            }
+            bSwAutoReadWarNeeded = true;
             break;
+    }
 
+    if (bSwAutoReadWarNeeded &&
+        hal->isDpInTunnelingSupported() &&
+        main->isDpTunnelingHwBugWarEnabled())
+    {
+        main->setDpWarFlag(NV0073_CTRL_DP_WAR_SW_AUTO_READ_ENABLE, true);
+        this->bSwAutoReadWarActive = true;
     }
 }
 
@@ -650,7 +656,10 @@ void Edid::applyEdidWorkArounds(NvU32 warFlag, const DpMonitorDenylistData *pDen
             else if (ProductID == 0x5B9A)
             {
                 this->WARFlags.bDisableDscMaxBppLimit = true;
+                this->WARFlags.bApplyDscMinBppForDpTunneling = true;
+                this->WARData.minDscBppX16ForDpTunneling = 148U;
                 DP_PRINTF(DP_NOTICE, "DP-WAR> Disable DSC max BPP limit of 16 for DSC.");
+                DP_PRINTF(DP_NOTICE, "DP-WAR> Apply minimum DSC BPP for LG 27GN950 in DP tunneling mode.");
             }
             else if (ProductID == 0x5CA7 || ProductID == 0x9E9D || ProductID == 0x9EA0 || ProductID == 0x9EA5 || ProductID == 0x5CB7 ||
                      ProductID == 0x9EA8 || ProductID == 0x9EAF || ProductID == 0x7846 || ProductID == 0x7849 || ProductID == 0x5CB5 ||

@@ -1,6 +1,6 @@
 # geforce-dynbar1-p2p: GPU peer-to-peer for memory-modded GeForce GPUs
 
-NVIDIA's open GPU kernel modules 615.71.09 with a patch series that lets two memory-modded GeForce GPUs copy directly
+NVIDIA's open GPU kernel modules 620.73.04 with a patch series that lets two memory-modded GeForce GPUs copy directly
 into each other's memory over PCIe (peer-to-peer, P2P). It builds on the P2P patches of tinygrad, aikitoria, Duanyll
 and dingiv (Credits).
 
@@ -131,15 +131,15 @@ Such a board therefore loses its stock P2P here unless it meets the dynamic rout
   [geforce-bar1-resize](https://github.com/Cinderella-Man/geforce-bar1-resize), with `RMForceStaticBar1=0` set for each
   card (its `zz-geforce-bar1-resize.conf`). The NVIDIA driver must load from the root file system. Some cards need
   `driver_option=on` for this (see below).
-- NVIDIA userspace (libcuda, nvidia-smi) of exactly 615.71.09, and a stock 615.71.09 kernel module for the fallback.
-- The GSP firmware of 615.71.09 for your cards' chip family (see below).
+- NVIDIA userspace (libcuda, nvidia-smi) of exactly 620.73.04, and a stock 620.73.04 kernel module for the fallback.
+- The GSP firmware of 620.73.04 for your cards' chip family (see below).
 - Kernel headers for the running kernel, `make` and the compiler the kernel was built with.
 - IOMMU off, or in passthrough mode (`iommu=pt`).
 - Room in the firmware's 64-bit window of each root bridge for the cards' BAR1. Eight RTX 3090 at 32 GiB on an ASRock
   WRX80 Creator R2.0 needed larger windows per root bridge, set with the UEFI variable `ResourceSizeForEachRb`
   ([#7](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/7)).
 - Secure Boot off, or the modules signed with a key the machine trusts.
-- For the integrity test: the CUDA toolkit (`nvcc`, any version that supports your GPU and driver 615.71.09; see
+- For the integrity test: the CUDA toolkit (`nvcc`, any version that supports your GPU and driver 620.73.04; see
   below).
 
 ### Cards that already list their BAR1 size
@@ -158,7 +158,7 @@ sudo geforce-bar1-resize driver-option --write
 
 ### GSP firmware
 
-The GSP firmware of 615.71.09 goes in `/lib/firmware/nvidia/615.71.09/`:
+The GSP firmware of 620.73.04 goes in `/lib/firmware/nvidia/620.73.04/`:
 
 | Chips | Files |
 |---|---|
@@ -568,7 +568,7 @@ Both need:
 - a BAR1 at least as large as VRAM (geforce-bar1-resize can set it; its route on TU102 and AD102 is untested);
 - `RMForceStaticBar1=0` for the card (with a BAR1 that large the driver otherwise turns static BAR1 on, and the verdict
   says `static BAR1 on <card>`);
-- the GSP firmware above from the 615.71.09 userspace;
+- the GSP firmware above from the 620.73.04 userspace;
 - `RMDynBar1P2PEnable=1`, which `p2p-enable.sh` sets after an integrity PASS (steps 2-4).
 
 ### Duanyll's RTX 4090 48GB runs
@@ -725,7 +725,7 @@ With `nvcc` present it also compiles `p2p-integrity.cu` and runs its host-only `
 ## Not tested
 
 - GA102 cards without a report (on by default), the other chips (opt-in), PCIe switches, driver versions other than
-  615.71.09; Windows. Mixed GA102 pairs and more than two GPUs only in the compatibility reports above (#4, #10; four
+  620.73.04; Windows. Mixed GA102 pairs and more than two GPUs only in the compatibility reports above (#4, #10; four
   and eight cards in #3 and #7).
 - GPU or root-port reset while peer windows are open; soaks longer than those above.
 

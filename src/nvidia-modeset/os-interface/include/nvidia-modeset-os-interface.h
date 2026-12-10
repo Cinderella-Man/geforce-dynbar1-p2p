@@ -128,6 +128,7 @@ NvU32 nvkms_max_output_color_bpc(void);
 NvBool nvkms_opportunistic_display_sync(void);
 enum NvKmsDebugForceColorSpace nvkms_debug_force_color_space(void);
 NvBool nvkms_enable_overlay_layers(void);
+NvBool nvkms_opportunistic_flip_sync(void);
 NvBool nvkms_debug_logging(void);
 void nvkms_extcon_report_hdmi(NvBool state);
 void nvkms_extcon_report_hdmi_audio(NvBool state);
@@ -167,12 +168,13 @@ NvBool nvkms_syncpt_op  (enum NvKmsSyncPtOp op,
 int    nvkms_snprintf   (char *str,
                          size_t size,
                          const char *format, ...)
-    __attribute__((format (printf, 3, 4)));
+    __attribute__((format (__printf__, 3, 4)));
 
 int    nvkms_vsnprintf  (char *str,
                          size_t size,
                          const char *format,
-                         va_list ap);
+                         va_list ap)
+    __attribute__((format (__printf__, 3, 0)));
 
 #define NVKMS_LOG_LEVEL_INFO  0
 #define NVKMS_LOG_LEVEL_WARN  1
@@ -368,6 +370,17 @@ NvBool nvkms_ioctl_from_kapi_try_pmlock
     struct nvkms_per_open *popen,
     NvU32 cmd, void *params_address, const size_t params_size
 );
+
+/*!
+ * Acquire/release the power management read lock around KAPI paths that
+ * call RM directly instead of going through nvkms_ioctl_from_kapi(), so
+ * that they cannot reach RM while the system is suspended and the PM
+ * lock is held for write.  Callers must not already hold the PM lock and
+ * must be able to sleep; on Linux the wait is freezable.  On platforms
+ * without a PM lock these are no-ops.
+ */
+void nvkms_lock_pm_from_kapi(void);
+void nvkms_unlock_pm_from_kapi(void);
 
 /*!
  * APIs for locking.

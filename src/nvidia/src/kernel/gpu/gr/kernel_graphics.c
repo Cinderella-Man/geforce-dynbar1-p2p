@@ -107,6 +107,7 @@ _kgraphicsInitRegistryOverrides(OBJGPU *pGpu, KernelGraphics *pKernelGraphics)
                 kgraphicsSetBug4208224WAREnabled(pGpu, pKernelGraphics, NV_TRUE);
             }
         }
+
     }
     return;
 }
@@ -2668,9 +2669,6 @@ void kgraphicsFreeGlobalCtxBuffers_IMPL
         return;
 
     pCtxBuffers = &pKernelGraphics->globalCtxBuffersInfo.pGlobalCtxBuffers[gfid];
-
-    if (!pCtxBuffers->bAllocated)
-        return;
 
     FOR_EACH_IN_ENUM(GR_GLOBALCTX_BUFFER, buff)
     {

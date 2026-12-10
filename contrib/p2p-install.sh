@@ -1,7 +1,7 @@
 #!/bin/bash
 # Install the patched build for one kernel ($KVER) so that every later load, including the boot, uses it.
-# - Refuses unless every .ko in $OUT matches the SHA256SUMS of your build, the kernel and version 615.71.09, and the
-#   GSP firmware of 615.71.09 is where the boot finds it (/lib/firmware/nvidia/615.71.09/, or firmware_class.path=
+# - Refuses unless every .ko in $OUT matches the SHA256SUMS of your build, the kernel and version 620.73.04, and the
+#   GSP firmware of 620.73.04 is where the boot finds it (/lib/firmware/nvidia/620.73.04/, or firmware_class.path=
 #   on the kernel command line).
 # - Keeps the stock modules where they are: /etc/depmod.d/p2p.conf overrides the five module names for $KVER only,
 #   so another kernel still loads its own stock modules, and p2p-fallback.sh returns to stock in one command. Refuses
@@ -9,7 +9,7 @@
 # - Writes /etc/modprobe.d/zz-nvidia-p2p.conf with the options below; the per-card RMForceStaticBar1=0 line from
 #   geforce-bar1-resize stays where it is and must already be in place.
 # - Backs up what it replaces into /var/backups/p2p-modules/<time>/ (RESTORE.txt). Loads and unloads nothing.
-# - Warns when installed packages of the driver's branch (615) are not held: an upgrade to a newer 615 user space would
+# - Warns when installed packages of the driver's branch (620) are not held: an upgrade to a newer 620 user space would
 #   leave these modules behind (nvidia-smi: "Driver/library version mismatch"). The guide's procedure holds them first.
 # Usage: p2p-install.sh --dry-run | --yes
 set -u
