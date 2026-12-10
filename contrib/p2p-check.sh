@@ -94,7 +94,19 @@ if [ "$MODE" = integrity ]; then
 fi
 
 echo "== modules (kernel $(uname -r))"
-if [ -r "$DEST/SHA256SUMS" ]; then src=$DEST; elif [ -n "$OUT" ]; then src=$OUT; else die "not installed in $DEST and OUT is not set"; fi
+# The boot install in $DEST, unless the loaded nvidia is the build in $OUT and not the boot install: a trial load by
+# p2p-load.sh beside another installed build (e.g. one of an older driver version), whose SHA256SUMS would not match.
+src=; [ -r "$DEST/SHA256SUMS" ] && src=$DEST
+if [ -n "$OUT" ] && [ -r "$OUT/SHA256SUMS" ] && [ -n "$(srcv)" ] &&
+  [ "$(srcv)" = "$(modinfo -F srcversion "$OUT/nvidia.ko" 2>/dev/null)" ] &&
+  { [ -z "$src" ] || [ "$(srcv)" != "$(modinfo -F srcversion "$DEST/nvidia.ko" 2>/dev/null)" ]; }; then
+  [ -z "$src" ] || echo "trial load: the loaded build is the one in $OUT; the boot install in $DEST" \
+    "($(modinfo -F version "$DEST/nvidia.ko" 2>/dev/null)) loads at the next boot"
+  src=$OUT
+elif [ -z "$src" ]; then
+  [ -n "$OUT" ] || die "not installed in $DEST and OUT is not set"
+  src=$OUT
+fi
 load_pins "$src"
 for m in "${MODS[@]}"; do
   f=$src/$m.ko

@@ -21,7 +21,17 @@ sdir=$(stock_dir); stock_srcv=; [ -z "$sdir" ] || stock_srcv=$(modinfo -F srcver
 case "$(srcv)" in
   "$stock_srcv") echo "start: the stock driver ($sdir)" ;;
   "$(modinfo -F srcversion "$OUT/nvidia.ko")") echo "start: this build; modprobe resolves $(modinfo -k "$KVER" -F filename nvidia)" ;;
-  *) die "loaded nvidia (srcversion $(srcv)) is neither the stock driver nor the build in $OUT" ;;
+  *)
+    # a boot install of another build: say how to get from it to this one
+    bi=; [ -d "$DEST" ] && bi=$(ko_in "$DEST" nvidia)
+    if [ -n "$bi" ] && [ "$(srcv)" = "$(modinfo -F srcversion "$bi")" ]; then
+      biv=$(modinfo -F version "$bi")
+      [ "$biv" = "$VER" ] && die "loaded nvidia is the boot install in $DEST, another build of $VER: go to stock first
+($HERE/p2p-rollback.sh --yes), then run this script again"
+      die "loaded nvidia is the boot install in $DEST, a build of $biv; this build starts only from the stock $VER
+driver or itself. README, Upgrade a 615.71.09 install: p2p-fallback.sh, NVIDIA's $VER driver, then this script"
+    fi
+    die "loaded nvidia (srcversion $(srcv)) is neither the stock driver nor the build in $OUT" ;;
 esac
 mapfile -t NV_OPTS < <(nvidia_opts)
 DEPS=$(for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do modinfo -F depends "$OUT/$m.ko"; done | tr ',' '\n' | grep -v '^nvidia' | sort -u)

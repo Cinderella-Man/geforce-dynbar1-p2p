@@ -262,13 +262,15 @@ unpause() {
 # is paused. When udev resumes it runs the events it held back since pause, and rules may load nvidia on them (e.g. a
 # 70-nvidia.rules that runs nvidia-modprobe -u and nvidia-smi -L on any nvidia event). So first block every nvidia
 # module in /run/modprobe.d (runtime only: the reboot clears it), then resume udev (unpause settles with a timeout),
-# report what lsmod shows and stop.
+# report what lsmod shows and stop. Each module gets an install line (a load by name runs /bin/false) and a blacklist
+# line (a load by alias skips it, as udev's modprobe -b <modalias> does): with 620.73.04's crypto softdeps on nvidia.ko,
+# a modalias load reached insmod nvidia.ko past the install line alone (#4 here).
 STOP_CONF=/run/modprobe.d/zz-p2p-stop-nvidia.conf
 stop_blocked() {
   local m l
-  echo "+ write $STOP_CONF: install <module> /bin/false for every nvidia module"
+  echo "+ write $STOP_CONF: install <module> /bin/false and blacklist <module> for every nvidia module"
   { mkdir -p "${STOP_CONF%/*}" && for m in nvidia nvidia_uvm nvidia_modeset nvidia_drm nvidia_peermem \
-      nvidia-uvm nvidia-modeset nvidia-drm nvidia-peermem; do echo "install $m /bin/false"; done >"$STOP_CONF"; } ||
+      nvidia-uvm nvidia-modeset nvidia-drm nvidia-peermem; do echo "install $m /bin/false"; echo "blacklist $m"; done >"$STOP_CONF"; } ||
     echo "WARNING: could not write $STOP_CONF; udev may load nvidia again"
   unpause
   l=$(lsmod | grep '^nvidia')

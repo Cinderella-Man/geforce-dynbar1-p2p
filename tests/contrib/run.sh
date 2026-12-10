@@ -1005,6 +1005,7 @@ c23() {
   check "  udev resumed after the pause" eq "$(udev_calls)" "udevadm control --stop-exec-queue|udevadm control --start-exec-queue|udevadm settle -t 30|"
   check "  console bound again" eq "$(cat "$CDIR/vtcon")" 1
   check "  every nvidia module blocked" eq "$(grep -c '^install nvidia[-_a-z]* /bin/false$' "$STOP" 2>/dev/null)" 9
+  check "  and blacklisted (a load by modalias skips it)" eq "$(grep -c '^blacklist nvidia[-_a-z]*$' "$STOP" 2>/dev/null)" 9
   check "  nothing loaded after rmmod nvidia" eq "$(sed 's/ NVreg.*//' "$FAKE/calls" | tr '\n' '|')" \
     "rmmod nvidia_drm|rmmod nvidia_modeset|rmmod nvidia_uvm|rmmod nvidia|insmod $WORK/out/nvidia.ko|rmmod nvidia|"
   # the same refusal without a handover: udev never paused, nothing blocked
@@ -1316,6 +1317,43 @@ c32() {
   check "  no warning" out_hasnt "^WARNING"
 }
 run_case 32-install-names-hold "p2p-install.sh: verified cards by their name; a warning when installed 620 packages are not held" c32
+
+c33() {
+  # another build installed for boot, here one of 615.71.09 (a machine moving to 620.73.04): p2p-check.sh on a trial
+  # load of the build in OUT compares the modules with OUT, not with the boot install's SHA256SUMS
+  card $A 2206; card $B 2206; cfg "$A $B" ""
+  full_setup "$PD2" OK
+  boot_installed
+  local D=$FAKE/lib/modules/stand-in/updates/p2p m
+  for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
+    printf 'srcversion=OLD-%s\nvermagic=stand-in SMP\nversion=615.71.09\ndepends=\n' "${m//-/_}" >"$D/$m.ko"
+  done
+  (cd "$D" && sha256sum nvidia*.ko >SHA256SUMS)
+  sh_ p2p-check.sh
+  check "trial load beside another boot install: the modules checked against OUT" \
+    eq "$(grep -c "^PASS nvidia[-a-z]* loaded from the patched build ($WORK/out)\$" "$CDIR/out")" 4
+  check "  the boot install and its version named" \
+    out_has "^trial load: the loaded build is the one in $WORK/out; the boot install in $D \(615\.71\.09\) loads at the next boot\$"
+  check "  SETUP OK, status 0, no modprobe lines" \
+    eq "$RC/$(tail -1 "$CDIR/out" | cut -d, -f1)/$(grep -c 'modprobe resolves' "$CDIR/out")" "0/SETUP OK/0"
+  # the boot install loaded: checked against it, as before
+  for m in nvidia nvidia_modeset nvidia_drm nvidia_uvm; do echo "OLD-$m" >"$FAKE/sys/module/$m/srcversion"; done
+  sh_ p2p-check.sh
+  check "the boot install loaded: checked against it" \
+    eq "$(grep -c "^PASS nvidia[-a-z]* loaded from the patched build ($D)\$" "$CDIR/out")" 4
+  check "  no trial-load line" out_hasnt "^trial load"
+  # p2p-load.sh from that boot install: refused before any change, with the way to this build
+  sh_ p2p-load.sh --dry-run
+  check "p2p-load.sh from a 615.71.09 boot install: refused" \
+    out_has "^ABORT: loaded nvidia is the boot install in $D, a build of 615\.71\.09; "
+  check "  pointing at the upgrade steps" out_has "README, Upgrade a 615\.71\.09 install: p2p-fallback\.sh"
+  check "  status 1, nothing loaded or unloaded" eq "$RC/$(cat "$FAKE/calls" 2>/dev/null | wc -l)" "1/0"
+  sed -i 's/^version=615\.71\.09$/version=620.73.04/' "$D/nvidia.ko"
+  sh_ p2p-load.sh --dry-run
+  check "another build of 620.73.04 installed: refused, stock first" \
+    out_has "^ABORT: loaded nvidia is the boot install in $D, another build of 620\.73\.04: go to stock first\$"
+}
+run_case 33-boot-install-other-build "another build installed for boot: p2p-check.sh on a trial load of OUT; p2p-load.sh says how to start" c33
 
 c10() {
   card $A 2206; card $B 2206; card $C 2206

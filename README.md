@@ -455,6 +455,27 @@ sudo contrib/p2p-fallback.sh --yes
 `--live` also swaps the running driver. If the P2P kernel does not come up, boot another kernel and run it with
 `KVER=<P2P kernel>`.
 
+### Upgrade a 615.71.09 install
+
+The scripts load this build only over the stock 620.73.04 driver (or over this build), so a machine with the
+615.71.09 version installed goes back to stock first:
+
+1. Move the 615.71.09 boot install aside, then reboot: stock 615.71.09 comes up.
+
+   ```sh
+   sudo contrib/p2p-fallback.sh --yes
+   ```
+
+   The per-card `RMForceStaticBar1=0` option stays, and so does geforce-bar1-resize.
+2. Install NVIDIA's 620.73.04 driver (user space and stock kernel module) the way you installed 615.71.09, and its
+   GSP firmware ([GSP firmware](#gsp-firmware)). If you held the 615 packages, release them first and hold the 620
+   ones afterwards. Reboot: stock 620.73.04 comes up.
+3. In your clone, `git checkout main && git pull`, then [Build](#build), [Load by hand](#load-by-hand) with
+   `p2p-check.sh --integrity`, and the [Boot install](#boot-install) as for a new install.
+
+Integrity PASSes recorded under 615.71.09 name that build, so `p2p-enable.sh` wants a new PASS before it turns an
+opt-in card on again.
+
 ### If something fails
 
 If the kernel log shows `RmInitAdapter failed` or `init failed during probe` right after `nvidia.ko` is loaded,
@@ -469,7 +490,9 @@ below.
   way. With one loaded, it resumes udev and leaves the modules as they are.
 
 Before it lets udev run the events it held back, it writes `/run/modprobe.d/zz-p2p-stop-nvidia.conf`. That file
-blocks every nvidia module so that no udev rule loads the failing driver again. Then it reports what `lsmod` shows; if
+blocks every nvidia module so that no udev rule loads the failing driver again: an `install <module> /bin/false` line
+stops a load by name, a `blacklist <module>` line a load by alias (udev's `modprobe -b`), which with 620.73.04 got past
+the install line alone ([#4 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/pull/4)). Then it reports what `lsmod` shows; if
 nvidia could not be unloaded, it says the modules are still loaded: reboot now.
 
 The block is in `/run`, so it is gone after a reboot. The next boot loads the same driver (what modprobe resolves; the
