@@ -2579,11 +2579,10 @@ compile_test() {
             rm -f conftest$$.c
 
             if [ -f conftest$$.o ]; then
-                echo "#define NV_DMA_BUF_ATTACH_OPS_HAS_MOVE_NOTIFY" | append_conftest "types"
+                echo "#define NV_DMA_BUF_ATTACH_OPS_HAS_MOVE_NOTIFY_MEMBER" | append_conftest "types"
                 rm -f conftest$$.o
-                return
             else
-                echo "#undef NV_DMA_BUF_ATTACH_OPS_HAS_MOVE_NOTIFY" | append_conftest "types"
+                echo "#undef NV_DMA_BUF_ATTACH_OPS_HAS_MOVE_NOTIFY_MEMBER" | append_conftest "types"
             fi
 
             # conftest #2: Check if dma_buf_attach_ops has the
@@ -2598,11 +2597,20 @@ compile_test() {
             rm -f conftest$$.c
 
             if [ -f conftest$$.o ]; then
-                echo "#define NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS" | append_conftest "types"
+                echo "#define NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS_MEMBER" | append_conftest "types"
                 rm -f conftest$$.o
             else
-                echo "#undef NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS" | append_conftest "types"
+                echo "#undef NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS_MEMBER" | append_conftest "types"
             fi
+
+            # conftest #3: Check if dma_buf_invalidate_mappings() exists
+            CODE="
+            #include <linux/dma-buf.h>
+            void conftest_dma_buf_invalidate_mappings(void) {
+                dma_buf_invalidate_mappings();
+            }"
+
+            compile_check_conftest "$CODE" "NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS_FUNCTION" "" "functions"
         ;;
 
         drm_fb_create_takes_format_info)

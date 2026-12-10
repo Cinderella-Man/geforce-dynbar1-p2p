@@ -132,7 +132,7 @@
 // importer support through UVM.
 //
 // This callback was previously called move_notify().
-    #if (defined(NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS) || defined(NV_DMA_BUF_ATTACH_OPS_HAS_MOVE_NOTIFY)) && \
+    #if (defined(NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS_MEMBER) || defined(NV_DMA_BUF_ATTACH_OPS_HAS_MOVE_NOTIFY_MEMBER)) && \
         defined(NV_DMA_BUF_ATTACHMENT_HAS_PEER2PEER)
         #define UVM_PROVIDES_DMA_BUF_IMPORTER() 1
     #else

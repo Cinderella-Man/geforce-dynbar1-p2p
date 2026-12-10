@@ -342,6 +342,10 @@ On top of dingiv's dynamic BAR1 branch, this repository adds:
 - Defaults: no mailbox fallback without a mailbox; the hugepage pin fast path is off (`nv_hugetlb_pin_fast_path`);
   `NVreg_EnableResizableBar` defaults to 0 as in stock; P2P on by default on GA102 with the refusals above.
 - GPUs are probed in PCI bus order, as in the proprietary build, so GPU numbering and the console card stay put.
+- It builds on kernels that carry only half of the dma-buf rename (`dma_buf_move_notify()` renamed to
+  `dma_buf_invalidate_mappings()`, the `move_notify` callback not yet), as some Ubuntu 7.0 kernels do: the function
+  and the callback are checked apart, Canonical's fix for its own 615.71.09 packages. NVIDIA's 620.73.04 checks only
+  the callback, and `nvidia-uvm` fails to build there.
 
 ## Build and install
 

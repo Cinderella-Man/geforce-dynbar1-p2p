@@ -326,7 +326,7 @@ invalidate_no_range:
 
 static const struct dma_buf_attach_ops uvm_dma_buf_importer_ops = {
     .allow_peer2peer = true,
-#if defined(NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS)
+#if defined(NV_DMA_BUF_ATTACH_OPS_HAS_INVALIDATE_MAPPINGS_MEMBER)
     .invalidate_mappings = uvm_dma_buf_invalidate_mappings,
 #else
     .move_notify = uvm_dma_buf_invalidate_mappings,
