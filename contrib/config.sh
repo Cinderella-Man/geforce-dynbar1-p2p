@@ -13,7 +13,7 @@ OUT=${OUT:-}
 
 # Kernel the modules are built for and installed into; driver version the build must report.
 KVER=${KVER:-$(uname -r)}
-VER=${VER:-615.71.09}
+VER=${VER:-620.73.04}
 
 # P2P switch (registry key RMDynBar1P2PEnable, read per card; no global NVreg_RegistryDwords is ever written).
 #   ""  driver default: on for a pair of GA102 cards; other chips only where RMDynBar1P2PEnable=1 is set for the card

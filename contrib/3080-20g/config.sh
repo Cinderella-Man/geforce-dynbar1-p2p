@@ -10,7 +10,7 @@ OUT=${OUT:-}
 
 # Kernel the modules are built for and installed into; driver version the build must report.
 KVER=${KVER:-$(uname -r)}
-VER=${VER:-615.71.09}
+VER=${VER:-620.73.04}
 
 # P2P switch (registry key RMDynBar1P2PEnable, read per card; no global NVreg_RegistryDwords is ever written).
 # This file belongs to the old entry points in contrib/3080-20g/, kept for one release; move to contrib/config.sh.

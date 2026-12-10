@@ -1,6 +1,6 @@
 # geforce-dynbar1-p2p: GPU peer-to-peer for memory-modded GeForce GPUs
 
-NVIDIA's open GPU kernel modules 615.71.09 with a patch series that lets two memory-modded GeForce GPUs copy directly
+NVIDIA's open GPU kernel modules 620.73.04 with a patch series that lets two memory-modded GeForce GPUs copy directly
 into each other's memory over PCIe (peer-to-peer, P2P). It builds on the P2P patches of tinygrad, aikitoria, Duanyll
 and dingiv (Credits).
 
@@ -13,6 +13,10 @@ maintainers' machines and in compatibility reports (Tested on). For the other ch
 - Other GA102 cards get P2P by default but are untested.
 - Turing, the other Ampere chips and Ada are opt-in: you run the integrity test on your pair, then turn P2P on per card
   (Opt-in for other chips). Of these, GA106 (RTX 3060 12 GB) has one passing report.
+
+This is the 620.73.04 version. The 615.71.09 version stays on the branch
+[`615.71.09`](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/tree/615.71.09); the compatibility reports below
+ran on it, except the two rows that name 620.73.04.
 
 Formerly `3080-20g-p2p`; GitHub redirects the old links.
 
@@ -55,6 +59,8 @@ cases, every byte compared); the speeds are its copies one way A -> B / B -> A a
 | 3x RTX 3090 `10de:2204`, subsystem `1458:403b`, vBIOS `94.02.42.40.34` | Supermicro H12SSL-i, EPYC 7302 | CPU root ports of two root complexes (one card on one, two on the other), PCIe 4.0 x16 | 7.0.0-44 | **PASS**, all 3 pairs: 26.37-26.39 GB/s one way, 51.12-51.22 both ways. In the integrity test, kernel peer loads between the two root complexes took about 5.4x as long as stores. In llama.cpp tensor split over NCCL (`NCCL_P2P_LEVEL=PHB`), `NCCL_P2P_READ_ENABLE=1` cut prompt speed by 45 % (two runs each); generation speed stayed the same. | [#1 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/1) |
 | RTX 3070 `10de:2484` (GA104, `94.04.5E.00.01`) + Quadro RTX 4000 `10de:1eb1` (TU104GL, `90.04.62.00.05`) | Dell R730, 2x Xeon E5-2699 v3 | CPU root ports on two sockets (`SYS`) | 7.0.14-32-pve | no P2P pair: two generations (Ampere + Turing), which CUDA refuses (`cudaDeviceCanAccessPeer` 0 both ways); `TNS` in `nvidia-smi topo -p2p`, from the generations or the two Haswell-EP sockets (the report cannot tell). Driver stack clean: module and parameter checks PASS, no AER, DMAR or init failure; its one Xid 31 came from the reporter's own forced peer write. | [#2 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/2) |
 | 4x RTX 3060 12 GB: three GA106 `10de:2504` (LHR), one GA104 `10de:2487` | ASUS PRIME B650-PLUS, Ryzen 5 9600 | all four behind one PEX8749 switch (PCIe 3.0) in the CPU's x16 slot, x8 each | 6.18.66-1-lts | **PASS**, the three GA106 pairs (opted in): 6.59 / 6.59 / 12.38-12.43 GB/s. The three GA104 + GA106 pairs not run: CUDA offers no peer access between two different chips (`cudaDeviceCanAccessPeer` 0 both ways), with no refusal from the driver ([below](#verdicts)). | [#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3) |
+| 3x RTX 3090 `10de:2204`, subsystem `1458:403b` (the machine of #1 here) | Supermicro H12SSL-i, EPYC 7302 | CPU root ports of two root complexes, PCIe 4.0 x16 | 7.0.0-48 | **PASS on 620.73.04**, all 3 pairs: 51.21-51.26 GB/s both ways; also after a cold boot with the BAR1 resize running before the driver | [#4 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/pull/4) (the port to 620.73.04) |
+| 3x RTX 3090 `10de:2204`: subsystem `1462:3881` (`94.02.42.00.2F`), two `3842:3987` (`94.02.26.48.15`) | Gigabyte X570 AORUS ULTRA, Ryzen 9 5900X | two on CPU root ports (PCIe 4.0 x8 each), one behind the X570 chipset (PCIe 4.0 x4) | 7.0.0-44 | **PASS on 615.71.09 and on 620.73.04**, all 3 pairs: 13.17 / 13.19 / 16.93 GB/s between the two x8 cards (615.71.09: 13.17 / 13.18 / 16.71), 6.60 / 6.60 / 12.76 with the chipset card (both versions) | this repository's maintainer (615.71.09 2026-11-30, 620.73.04 2026-12-10) |
 
 ## Which chips
 
@@ -144,15 +150,15 @@ Such a board therefore loses its stock P2P here unless it meets the dynamic rout
   [geforce-bar1-resize](https://github.com/Cinderella-Man/geforce-bar1-resize), with `RMForceStaticBar1=0` set for each
   card (its `zz-geforce-bar1-resize.conf`). The NVIDIA driver must load from the root file system. Some cards need
   `driver_option=on` for this (see below).
-- NVIDIA userspace (libcuda, nvidia-smi) of exactly 615.71.09, and a stock 615.71.09 kernel module for the fallback.
-- The GSP firmware of 615.71.09 for your cards' chip family (see below).
+- NVIDIA userspace (libcuda, nvidia-smi) of exactly 620.73.04, and a stock 620.73.04 kernel module for the fallback.
+- The GSP firmware of 620.73.04 for your cards' chip family (see below).
 - Kernel headers for the running kernel, `make` and the compiler the kernel was built with.
 - IOMMU off, or in passthrough mode (`iommu=pt`).
 - Room in the firmware's 64-bit window of each root bridge for the cards' BAR1. Eight RTX 3090 at 32 GiB on an ASRock
   WRX80 Creator R2.0 needed larger windows per root bridge, set with the UEFI variable `ResourceSizeForEachRb`
   ([#7](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/7)).
 - Secure Boot off, or the modules signed with a key the machine trusts.
-- For the integrity test: the CUDA toolkit (`nvcc`, any version that supports your GPU and driver 615.71.09; see
+- For the integrity test: the CUDA toolkit (`nvcc`, any version that supports your GPU and driver 620.73.04; see
   below).
 
 ### Cards that already list their BAR1 size
@@ -171,7 +177,7 @@ sudo geforce-bar1-resize driver-option --write
 
 ### GSP firmware
 
-The GSP firmware of 615.71.09 goes in `/lib/firmware/nvidia/615.71.09/`:
+The GSP firmware of 620.73.04 goes in `/lib/firmware/nvidia/620.73.04/`:
 
 | Chips | Files |
 |---|---|
@@ -584,7 +590,7 @@ Both need:
 - a BAR1 at least as large as VRAM (geforce-bar1-resize can set it; its route on TU102 and AD102 is untested);
 - `RMForceStaticBar1=0` for the card (with a BAR1 that large the driver otherwise turns static BAR1 on, and the verdict
   says `static BAR1 on <card>`);
-- the GSP firmware above from the 615.71.09 userspace;
+- the GSP firmware above from the 620.73.04 userspace;
 - `RMDynBar1P2PEnable=1`, which `p2p-enable.sh` sets after an integrity PASS (steps 2-4).
 
 ### Duanyll's RTX 4090 48GB runs
@@ -741,9 +747,9 @@ With `nvcc` present it also compiles `p2p-integrity.cu` and runs its host-only `
 ## Not tested
 
 - GA102 cards without a report (on by default); the other chips (opt-in) except GA106, which has one report (#3 here);
-  PCIe switches except that report's PEX8749 (PCIe 3.0); driver versions other than 615.71.09; Windows. Mixed GA102
-  pairs and more than two GPUs only in the compatibility reports above (mixed: #4, #10; three cards: #1 here; four:
-  #3, #3 here; eight: #7).
+  PCIe switches except that report's PEX8749 (PCIe 3.0); driver versions other than 615.71.09 and 620.73.04 (620.73.04
+  only in the two rows that name it); Windows. Mixed GA102 pairs and more than two GPUs only in the compatibility
+  reports above (mixed: #4, #10; three cards: #1 here, #4 here, the X570 row; four: #3, #3 here; eight: #7).
 - GPU or root-port reset while peer windows are open; soaks longer than those above.
 
 ## Credits

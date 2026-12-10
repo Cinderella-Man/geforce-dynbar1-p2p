@@ -112,6 +112,15 @@ static inline int nv_follow_pfn(struct vm_area_struct *vma,
 #endif
 }
 
+static inline NvBool nv_pfn_has_page_backing(unsigned long pfn)
+{
+#if defined(NV_PFN_IS_MAP_MEMORY_PRESENT)
+    return pfn_is_map_memory(pfn);
+#else
+    return pfn_valid(pfn);
+#endif
+}
+
 /*!
  * @brief Locates the PFNs for a user IO address range, and converts those to
  *        their associated PTEs.
@@ -137,6 +146,12 @@ static NV_STATUS get_io_ptes(struct vm_area_struct *vma,
     for (i = 0; i < page_count; i++)
     {
         if (nv_follow_pfn(vma, (start + (i * PAGE_SIZE)), &pfn) < 0)
+        {
+            return NV_ERR_INVALID_ADDRESS;
+        }
+
+        // Page-backed PFNs cannot be retained safely by the I/O memory path.
+        if (nv_pfn_has_page_backing(pfn))
         {
             return NV_ERR_INVALID_ADDRESS;
         }
@@ -444,8 +459,7 @@ NV_STATUS NV_API_CALL os_lock_user_pages(
 
     if (pinned < page_count)
     {
-        for (i = 0; i < pinned; i++)
-            NV_UNPIN_USER_PAGE(user_pages[i]);
+        NV_UNPIN_USER_PAGES_DIRTY(user_pages, pinned, false);
         nv_free_page_array(user_pages);
         return NV_ERR_INVALID_ADDRESS;
     }
@@ -465,15 +479,8 @@ NV_STATUS NV_API_CALL os_unlock_user_pages(
     struct page **user_pages = page_array;
     nv_page_array_header_t *header = nv_page_array_header(user_pages);
     NvU64 num_entries = header->num_entries;
-    NvU64 i;
 
-    for (i = 0; i < num_entries; i++)
-    {
-        if (write)
-            set_page_dirty_lock(user_pages[i]);
-
-        NV_UNPIN_USER_PAGE(user_pages[i]);
-    }
+    NV_UNPIN_USER_PAGES_DIRTY(user_pages, num_entries, write);
 
     nv_free_page_array(user_pages);
 

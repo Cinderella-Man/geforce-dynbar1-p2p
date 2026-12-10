@@ -169,6 +169,7 @@ namespace DisplayPort
             bool bDisableDownspread;
             bool bForceHeadShutdown;
             bool bDisableDscMaxBppLimit;
+            bool bApplyDscMinBppForDpTunneling;
             bool bApplyStuffDummySymbolsWAR;
             bool bForceHeadShutdownOnModeTransition;
             bool bDP2XPreferNonDSCForLowPClk;
@@ -185,6 +186,7 @@ namespace DisplayPort
             unsigned maxLaneAtLowRate;  // Max lane count supported at RBR
             unsigned optimalLinkRate;   // Optimal link rate value to override
             unsigned optimalLaneCount;  // Optimal lane count value to override
+            unsigned minDscBppX16ForDpTunneling;
             bool     bStuffDummySymbolsFor128b132b;
             bool     bStuffDummySymbolsFor8b10b;
         }_WARData;
@@ -197,9 +199,12 @@ namespace DisplayPort
             checkSumValid = false;
             forcedCheckSum = false;
             fallbackEdid = false;
-            // clear the WARFlags
-            _WARFlags temp = {0};
-            WARFlags = temp;
+            patchedChecksum = false;
+            // clear the WARFlags and WARData.
+            _WARFlags flagTemp = {0};
+            _WARData  dataTemp = {0};
+            WARFlags = flagTemp;
+            WARData  = dataTemp;
         }
 
         bool operator== (const Edid & other)

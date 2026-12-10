@@ -188,8 +188,8 @@ cpuinfo() {
 # the udevadm calls so far, |-separated; the file stop_blocked writes to block every nvidia module
 udev_calls() { tr '\n' '|' <"$FAKE/udev"; }
 STOP=$FAKE/run/modprobe.d/zz-p2p-stop-nvidia.conf
-# fw DIR FILE...: GSP firmware files of 615.71.09 under DIR/nvidia/615.71.09/
-fw() { local d=$1/nvidia/615.71.09 f; shift; mkdir -p "$d"; for f in "$@"; do echo fw >"$d/$f"; done; }
+# fw DIR FILE...: GSP firmware files of 620.73.04 under DIR/nvidia/620.73.04/
+fw() { local d=$1/nvidia/620.73.04 f; shift; mkdir -p "$d"; for f in "$@"; do echo fw >"$d/$f"; done; }
 # card ADDRESS DEVICE [ARCH] [VRAM_MIB] [BAR1_MIB] [CLASS] [SUBSYSTEM]: an NVIDIA function; ARCH "-" = not in nvidia-smi.
 card() {
   local b=$1 dev=$2 arch=${3:-Ampere} vram=${4:-20480} bar=${5:-32768} cls=${6:-0x030000} sub=${7:-0x146d}
@@ -209,10 +209,10 @@ topo() { printf '        GPU0    GPU1\nGPU0     X      %s\nGPU1     %s      X\n\
 params() {
   local m
   printf 'RegistryDwords: ""\nRegistryDwordsPerDevice: "%s"\nEnableResizableBar: 0\n' "$1" >"$FAKE/proc/driver/nvidia/params"
-  echo "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  615.71.09  Release Build" >"$FAKE/proc/driver/nvidia/version"
+  echo "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.73.04  Release Build" >"$FAKE/proc/driver/nvidia/version"
   for m in nvidia nvidia_modeset nvidia_drm nvidia_uvm; do mkdir -p "$FAKE/sys/module/$m/parameters"; echo "SRC-$m" >"$FAKE/sys/module/$m/srcversion"; done
   for p in nv_dynbar1_calib nv_dynbar1_delta nv_hugetlb_pin_fast_path nv_dynbar1_rm_p2p_refused; do echo 0 >"$FAKE/sys/module/nvidia/parameters/$p"; done
-  echo Y >"$FAKE/sys/module/nvidia_uvm/parameters/uvm_disable_hmm"; echo 615.71.09 >"$FAKE/sys/module/nvidia/version"
+  echo Y >"$FAKE/sys/module/nvidia_uvm/parameters/uvm_disable_hmm"; echo 620.73.04 >"$FAKE/sys/module/nvidia/version"
   for p in uvm_bar1_gate_trips uvm_bar1_gate_pairs; do echo 0 >"$FAKE/sys/module/nvidia_uvm/parameters/$p"; done
 }
 # build OUT: fake .ko files of the patched build with SHA256SUMS; kver stand-in.
@@ -220,12 +220,12 @@ fake_build() {
   local m o=$WORK/out
   mkdir -p "$o"
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
-    printf 'srcversion=SRC-%s\nvermagic=stand-in SMP\nversion=615.71.09\ndepends=\n' "${m//-/_}" >"$o/$m.ko"
+    printf 'srcversion=SRC-%s\nvermagic=stand-in SMP\nversion=620.73.04\ndepends=\n' "${m//-/_}" >"$o/$m.ko"
   done
   (cd "$o" && sha256sum nvidia*.ko >SHA256SUMS)
   mkdir -p "$FAKE/lib/modules/stand-in/kernel/drivers/video"
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
-    printf 'srcversion=STOCK-%s\nvermagic=stand-in SMP\nversion=615.71.09\ndepends=\n' "$m" >"$FAKE/lib/modules/stand-in/kernel/drivers/video/$m.ko"
+    printf 'srcversion=STOCK-%s\nvermagic=stand-in SMP\nversion=620.73.04\ndepends=\n' "$m" >"$FAKE/lib/modules/stand-in/kernel/drivers/video/$m.ko"
   done
 }
 modprobe_line() { echo "options nvidia NVreg_RegistryDwordsPerDevice=\"$1\"" >"$FAKE/modprobe-c"; }
@@ -589,7 +589,7 @@ c07() {
   check "  and says so" out_has '^note: PASS not recorded for p2p-enable.sh: the check above has [0-9]+ FAIL line'
   echo SRC-nvidia >"$FAKE/sys/module/nvidia/srcversion"
   sh_ p2p-check.sh --integrity
-  check "PASS names the loaded build and version" has "$FAKE/var/lib/geforce-dynbar1-p2p/integrity-pass" " nvidia SRC-nvidia version 615.71.09 max-mib 4096 cases 264\$"
+  check "PASS names the loaded build and version" has "$FAKE/var/lib/geforce-dynbar1-p2p/integrity-pass" " nvidia SRC-nvidia version 620.73.04 max-mib 4096 cases 264\$"
   check "  counts the tested pair" out_has '^integrity: 1 pair\(s\) tested, 0 skipped, 0 not run'
   # the only pair is unsupported (Ampere + Ada: CUDA refuses): skipped, so nothing is tested and that is no ALL PASS
   reset_fake; card $A 2482; card $B 2684 "Ada Lovelace" 24576
@@ -625,7 +625,7 @@ run_case 17-integrity-third-card "--integrity with a third, unpairable GPU" c17
 
 gbr_conf() { printf '%s\n' "$@" >"$FAKE/etc/geforce-bar1-resize.conf"; }
 # pass_rec A B [max-mib] [cases] [srcversion]: an integrity PASS record of the pair (default: the full size, this build)
-pass_rec() { mkdir -p "$FAKE/var/lib/geforce-dynbar1-p2p"; echo "2026-11-01T00:00:00Z PASS $1 10de:2482/10de:146d $2 x nvidia ${5:-SRC-nvidia} version 615.71.09 max-mib ${3:-4096} cases ${4:-264}" >>"$FAKE/var/lib/geforce-dynbar1-p2p/integrity-pass"; }
+pass_rec() { mkdir -p "$FAKE/var/lib/geforce-dynbar1-p2p"; echo "2026-11-01T00:00:00Z PASS $1 10de:2482/10de:146d $2 x nvidia ${5:-SRC-nvidia} version 620.73.04 max-mib ${3:-4096} cases ${4:-264}" >>"$FAKE/var/lib/geforce-dynbar1-p2p/integrity-pass"; }
 c08() {
   card $A 2482; card $B 2482; card $C 2206
   fake_build
@@ -870,7 +870,7 @@ c09() {
 }
 run_case 09-load-plan "p2p-load.sh --dry-run: per-card key for the trial load; chip refusals" c09
 
-# stock_loaded PER-DEVICE-STRING: the stock 615.71.09 stack runs with that string (also the one modprobe reads); the
+# stock_loaded PER-DEVICE-STRING: the stock 620.73.04 stack runs with that string (also the one modprobe reads); the
 # build is in $WORK/out
 stock_loaded() {
   local m
@@ -882,33 +882,33 @@ c19() {
   card $A 2206; card $B 2206; stock_loaded "$PD2"; cfg "$A $B" ""
   rm -rf "$FAKE/lib/firmware"
   sh_ p2p-load.sh --yes
-  check "no GSP firmware: p2p-load.sh refuses, naming both files" out_has "^ABORT: GSP firmware not found: nvidia/615.71.09/gsp_ga10x.bin nvidia/615.71.09/ucodes_ga10x.bin\$"
+  check "no GSP firmware: p2p-load.sh refuses, naming both files" out_has "^ABORT: GSP firmware not found: nvidia/620.73.04/gsp_ga10x.bin nvidia/620.73.04/ucodes_ga10x.bin\$"
   check "  says where it looked" out_has "^Looked in: .*/lib/firmware\$"
-  check "  says where to get it" out_has "^NVIDIA-Linux-x86_64-615.71.09.run \(sh NVIDIA-Linux-x86_64-615.71.09.run -x\),\$"
-  check "  and where to copy it" out_has "^copied to (.*/fake)?/lib/firmware/nvidia/615.71.09/\. Nothing changed\.\$"
+  check "  says where to get it" out_has "^NVIDIA-Linux-x86_64-620.73.04.run \(sh NVIDIA-Linux-x86_64-620.73.04.run -x\),\$"
+  check "  and where to copy it" out_has "^copied to (.*/fake)?/lib/firmware/nvidia/620.73.04/\. Nothing changed\.\$"
   check "  status 1" eq "$RC" 1
   check "  nothing unloaded or loaded" eq "$(cat "$FAKE/calls")" ""
   check "  the stock driver still runs" eq "$(cat "$FAKE/sys/module/nvidia/srcversion")/$(cat "$FAKE/sys/module/nvidia_drm/srcversion")" "STOCK-nvidia/STOCK-nvidia-drm"
   sh_ p2p-install.sh --yes
-  check "no GSP firmware: p2p-install.sh refuses before writing" out_has "^ABORT: GSP firmware not found: nvidia/615.71.09/gsp_ga10x.bin"
+  check "no GSP firmware: p2p-install.sh refuses before writing" out_has "^ABORT: GSP firmware not found: nvidia/620.73.04/gsp_ga10x.bin"
   check "  no backup, no module copied" test ! -e "$FAKE/var/backups/p2p-modules" -a ! -e "$FAKE/lib/modules/stand-in/updates"
   fw "$FAKE/lib/firmware" gsp_ga10x.bin
   sh_ p2p-load.sh --yes
-  check "gsp without ucodes: refused, naming ucodes" out_has "^ABORT: GSP firmware not found: nvidia/615.71.09/ucodes_ga10x.bin\$"
+  check "gsp without ucodes: refused, naming ucodes" out_has "^ABORT: GSP firmware not found: nvidia/620.73.04/ucodes_ga10x.bin\$"
   # firmware_class.path: the running value counts for a load, only the kernel command line for the boot install
   rm -rf "$FAKE/lib/firmware"; fw "$CDIR/extract" gsp_ga10x.bin ucodes_ga10x.bin
   mkdir -p "$FAKE/sys/module/firmware_class/parameters"; echo "$CDIR/extract" >"$FAKE/sys/module/firmware_class/parameters/path"
   sh_ p2p-load.sh --dry-run
-  check "firmware_class.path: p2p-load.sh takes it" out_has "^GSP firmware: $CDIR/extract/nvidia/615.71.09/gsp_ga10x.bin\$"
+  check "firmware_class.path: p2p-load.sh takes it" out_has "^GSP firmware: $CDIR/extract/nvidia/620.73.04/gsp_ga10x.bin\$"
   check "  and goes on" out_has "^\+ insmod .*/nvidia.ko "
   sh_ p2p-install.sh --dry-run
   check "running firmware_class.path only: p2p-install.sh refuses (the boot does not have it)" out_has "^firmware_class.path counts only when it is on the kernel command line\.\$"
   echo "BOOT_IMAGE=/vmlinuz root=/dev/sda1 firmware_class.path=$CDIR/extract quiet" >"$FAKE/proc/cmdline"
   sh_ p2p-install.sh --dry-run
-  check "firmware_class.path on the kernel command line: p2p-install.sh takes it" out_has "^GSP firmware: $CDIR/extract/nvidia/615.71.09/ucodes_ga10x.bin\$"
+  check "firmware_class.path on the kernel command line: p2p-install.sh takes it" out_has "^GSP firmware: $CDIR/extract/nvidia/620.73.04/ucodes_ga10x.bin\$"
   : >"$FAKE/sys/module/firmware_class/parameters/path"
-  mkdir -p "$FAKE/lib/firmware/nvidia/615.71.09"
-  echo fw >"$FAKE/lib/firmware/nvidia/615.71.09/gsp_ga10x.bin.zst"; echo fw >"$FAKE/lib/firmware/nvidia/615.71.09/ucodes_ga10x.bin.xz"
+  mkdir -p "$FAKE/lib/firmware/nvidia/620.73.04"
+  echo fw >"$FAKE/lib/firmware/nvidia/620.73.04/gsp_ga10x.bin.zst"; echo fw >"$FAKE/lib/firmware/nvidia/620.73.04/ucodes_ga10x.bin.xz"
   sh_ p2p-load.sh --dry-run
   check "compressed firmware (.zst, .xz) counts" out_has "gsp_ga10x\.bin\.zst\$"
   check "  status 0" eq "$RC" 0
@@ -916,11 +916,11 @@ c19() {
   card $C 1e07 Turing 11264 16384
   cfg "$A $C" ""
   sh_ p2p-load.sh --yes
-  check "Turing card in GPUS: gsp_tu10x.bin and ucodes_tu10x.bin needed" out_has "^ABORT: GSP firmware not found: nvidia/615.71.09/gsp_tu10x.bin nvidia/615.71.09/ucodes_tu10x.bin\$"
+  check "Turing card in GPUS: gsp_tu10x.bin and ucodes_tu10x.bin needed" out_has "^ABORT: GSP firmware not found: nvidia/620.73.04/gsp_tu10x.bin nvidia/620.73.04/ucodes_tu10x.bin\$"
   cfg "$A $B" ""
   ln -s "../../devices/$C" "$FAKE/sys/bus/pci/drivers/nvidia/$C"
   sh_ p2p-load.sh --yes
-  check "Turing GPU on nvidia, not in GPUS: needed too" out_has "^ABORT: GSP firmware not found: nvidia/615.71.09/gsp_tu10x.bin"
+  check "Turing GPU on nvidia, not in GPUS: needed too" out_has "^ABORT: GSP firmware not found: nvidia/620.73.04/gsp_tu10x.bin"
   check "  nothing unloaded or loaded in any of it" eq "$(grep -c . "$FAKE/calls")" 0
   fw "$FAKE/lib/firmware" gsp_tu10x.bin ucodes_tu10x.bin
   sh_ p2p-load.sh --dry-run
@@ -954,13 +954,13 @@ run_case 20-load-rm-init-failed "p2p-load.sh: RM init failed after insmod nvidia
 c21() {
   card $A 2206; card $B 2206; stock_loaded "$PD2"; cfg "$A $B" ""
   echo "[    3.000000] NVRM: GPU $A: RmInitAdapter failed! (0x61:0x56:2036)" >"$FAKE/dmesg"
-  echo "[  100.000000] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.71.09" >"$FAKE/klog-nvidia"
+  echo "[  100.000000] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  620.73.04" >"$FAKE/klog-nvidia"
   sh_ p2p-load.sh --yes
   check "normal load: status 0, no failed check" eq "$RC/$(grep -c FAILED "$CDIR/out")" "0/0"
   check "  module calls: unload stock, load the four modules of the build" eq "$(sed 's/ NVreg.*//' "$FAKE/calls" | tr '\n' '|')" \
     "rmmod nvidia_drm|rmmod nvidia_modeset|rmmod nvidia_uvm|rmmod nvidia|insmod $WORK/out/nvidia.ko|insmod $WORK/out/nvidia-modeset.ko|insmod $WORK/out/nvidia-drm.ko|insmod $WORK/out/nvidia-uvm.ko uvm_disable_hmm=1|"
   check "  the build runs" eq "$(cat "$FAKE/sys/module/nvidia/srcversion")" SRC-nvidia
-  check "  the firmware it found is listed" out_has "^GSP firmware: $FAKE/lib/firmware/nvidia/615.71.09/gsp_ga10x.bin\$"
+  check "  the firmware it found is listed" out_has "^GSP firmware: $FAKE/lib/firmware/nvidia/620.73.04/gsp_ga10x.bin\$"
 }
 run_case 21-load-normal "p2p-load.sh --yes from stock: firmware found, no RM init failure, the build loaded" c21
 
@@ -1040,7 +1040,7 @@ run_case 24-handover-loaded "p2p-load.sh -> p2p-rollback.sh: a refusal with nvid
 c25() {
   # Ubuntu's prebuilt-module packages leave kernel/nvidia-<branch>/bits/ behind after a switch to another driver
   # (nvidia.ko.sig from linux-signatures-nvidia-<kernel>, .o files from linux-objects-nvidia-<branch>-<kernel>), and a
-  # whole module of another branch can stay too: the stock module is still the 615.71.09 one
+  # whole module of another branch can stay too: the stock module is still the 620.73.04 one
   card $A 2206; card $B 2206; stock_loaded "$PD2"; cfg "$A $B" ""
   local K=$FAKE/lib/modules/stand-in/kernel
   mkdir -p "$K/nvidia-595/bits" "$K/nvidia-595-open"
@@ -1049,7 +1049,7 @@ c25() {
   lib 'ko_in "$KDIR/kernel/nvidia-595/bits" nvidia; echo "[$(ko_in "$KDIR/kernel/drivers/video" nvidia-uvm)]"'
   check "ko_in: a .sig next to it is not a module" eq "$(cat "$CDIR/out")" "[$K/drivers/video/nvidia-uvm.ko]"
   lib 'stock_dir'
-  check "stock_dir: the 615.71.09 module, not bits/ and not the 595 module" eq "$(cat "$CDIR/out")" "$K/drivers/video"
+  check "stock_dir: the 620.73.04 module, not bits/ and not the 595 module" eq "$(cat "$CDIR/out")" "$K/drivers/video"
   sh_ p2p-load.sh --dry-run
   check "p2p-load.sh plan starts from the stock driver" out_has "^start: the stock driver \($K/drivers/video\)\$"
   rm -r "$K/drivers"
@@ -1298,24 +1298,24 @@ run_case 31-check-resolves "p2p-check.sh: modprobe resolves each module to the b
 
 c32() {
   # the verified cards by their own name (every one was printed as "RTX 3080 20GB"); a warning, not a refusal, when
-  # installed 615 packages are not held (the guide's step 3), as on a rig that ran the patched driver by hand for days
+  # installed 620 packages are not held (the guide's step 3), as on a rig that ran the patched driver by hand for days
   card $A 2204; card $B 2206; stock_loaded "$PD2"; cfg "$A $B" ""
   sh_ p2p-install.sh --dry-run
   check "2204 is named RTX 3090" out_has "^$A: GA102 [(]10de:2204[^)]*[)], RTX 3090, verified: P2P on by default\$"
   check "2206 is named RTX 3080 (10 or 20 GB)" out_has "^$B: GA102 [(]10de:2206[^)]*[)], RTX 3080 [(]10 or 20 GB[)], verified"
   check "no packages known to dpkg: no hold line" out_hasnt "held"
   # held: the first letter h (apt-mark hold); installed: the second i; rc is removed, its configuration left
-  printf 'hi  nvidia-driver-615-open\nii  libnvidia-compute-615:i386\nii  linux-image-stand-in\nrc  nvidia-dkms-615-open\n' >"$FAKE/dpkg-query"
+  printf 'hi  nvidia-driver-620-open\nii  libnvidia-compute-620:i386\nii  linux-image-stand-in\nrc  nvidia-dkms-620-open\n' >"$FAKE/dpkg-query"
   sh_ p2p-install.sh --dry-run
-  check "one of the two installed 615 packages not held: warned" out_has "^WARNING: 1 of the 2 installed 615 packages are not held"
+  check "one of the two installed 620 packages not held: warned" out_has "^WARNING: 1 of the 2 installed 620 packages are not held"
   check "  with the command that holds them" out_has "xargs sudo apt-mark hold\$"
   check "  the dry run goes on to the plan" out_has "^modules.dep resolves:"
-  printf 'hi  nvidia-driver-615-open\nhi  libnvidia-compute-615:i386\nii  linux-image-stand-in\nrc  nvidia-dkms-615-open\n' >"$FAKE/dpkg-query"
+  printf 'hi  nvidia-driver-620-open\nhi  libnvidia-compute-620:i386\nii  linux-image-stand-in\nrc  nvidia-dkms-620-open\n' >"$FAKE/dpkg-query"
   sh_ p2p-install.sh --dry-run
-  check "all held: said, no warning" out_has "^the 2 installed 615 packages are held\$"
+  check "all held: said, no warning" out_has "^the 2 installed 620 packages are held\$"
   check "  no warning" out_hasnt "^WARNING"
 }
-run_case 32-install-names-hold "p2p-install.sh: verified cards by their name; a warning when installed 615 packages are not held" c32
+run_case 32-install-names-hold "p2p-install.sh: verified cards by their name; a warning when installed 620 packages are not held" c32
 
 c10() {
   card $A 2206; card $B 2206; card $C 2206

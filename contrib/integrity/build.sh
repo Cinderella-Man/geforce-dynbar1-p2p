@@ -23,7 +23,7 @@ find_nvcc() {
 }
 
 nvcc=$(find_nvcc) || {
-  echo "nvcc not found: install the CUDA toolkit (any version that supports your GPU and driver 615.71.09), or set" \
+  echo "nvcc not found: install the CUDA toolkit (any version that supports your GPU and driver 620.73.04), or set" \
     "NVCC=/path/to/nvcc" >&2
   exit 2
 }
