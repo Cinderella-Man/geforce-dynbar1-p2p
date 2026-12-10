@@ -12,7 +12,7 @@ maintainers' machines and in compatibility reports (Tested on). For the other ch
 
 - Other GA102 cards get P2P by default but are untested.
 - Turing, the other Ampere chips and Ada are opt-in: you run the integrity test on your pair, then turn P2P on per card
-  (Opt-in for other chips).
+  (Opt-in for other chips). Of these, GA106 (RTX 3060 12 GB) has one passing report.
 
 Formerly `3080-20g-p2p`; GitHub redirects the old links.
 
@@ -36,8 +36,9 @@ with the report file of `p2p-check.sh --integrity`.
 
 ### Compatibility reports
 
-From the issues of the original repository (`noon-at-cgn/geforce-dynbar1-p2p`), not reproduced here. **PASS** is the
-integrity test (264 cases, every byte compared); the speeds are its copies one way A -> B / B -> A and both ways.
+From the issues of the original repository (`noon-at-cgn/geforce-dynbar1-p2p`, linked as `#N`) and of this one
+(linked as `#N here`). The report files are not copied into this repository. **PASS** is the integrity test (264
+cases, every byte compared); the speeds are its copies one way A -> B / B -> A and both ways.
 
 | Cards | Board, CPU | Slots and links | Kernel | Result | Report |
 |---|---|---|---|---|---|
@@ -51,6 +52,9 @@ integrity test (264 cases, every byte compared); the speeds are its copies one w
 | 2x RTX 3090 `10de:2204`, subsystem `1043:87af`, vBIOS `94.02.42.00.A9` | Supermicro H12SSL-i, EPYC 7F52 | CPU root ports of two root complexes, PCIe 4.0 x16 | 6.8.0-149 | **PASS**: 26.39 / 26.39 / 51.21 GB/s | [#8](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/8) |
 | 2x RTX 3090 `10de:2204` (`94.02.42.C0.02`, `94.02.59.00.60`) | ASUS ROG STRIX Z590-A, Core i7-11700K | CPU root ports `00:01.0` and `00:01.2`, no switch | 7.0.0-43 | **FAIL**: copies and kernel writes byte-exact, kernel reads of the peer wrong: an Intel client CPU, refused since `e067c4a` ([below](#intel-client-cpus-no-peer-reads-between-root-ports)) | [#9](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/9) |
 | RTX 3090 Ti `10de:2203` (`94.02.A0.00.41`) + RTX 3090 `10de:2204` (`94.02.42.00.F1`) | MSI PRO X870-P WIFI, Ryzen 7 9800X3D | the 3090 Ti in the CPU slot (PCIe 4.0 x16), the 3090 behind the chipset (PCIe 4.0 x4) | 7.0.0-44 | **PASS**: 2.24 (into the chipset card) / 6.42 / 4.35 GB/s; into the chipset card slower than through host memory (4.65 GB/s on the stock driver) | [#10](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/10) |
+| 3x RTX 3090 `10de:2204`, subsystem `1458:403b`, vBIOS `94.02.42.40.34` | Supermicro H12SSL-i, EPYC 7302 | CPU root ports of two root complexes (one card on one, two on the other), PCIe 4.0 x16 | 7.0.0-44 | **PASS**, all 3 pairs: 26.37-26.39 GB/s one way, 51.12-51.22 both ways. In the integrity test, kernel peer loads between the two root complexes took about 5.4x as long as stores. In llama.cpp tensor split over NCCL (`NCCL_P2P_LEVEL=PHB`), `NCCL_P2P_READ_ENABLE=1` cut prompt speed by 45 % (two runs each); generation speed stayed the same. | [#1 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/1) |
+| RTX 3070 `10de:2484` (GA104, `94.04.5E.00.01`) + Quadro RTX 4000 `10de:1eb1` (TU104GL, `90.04.62.00.05`) | Dell R730, 2x Xeon E5-2699 v3 | CPU root ports on two sockets (`SYS`) | 7.0.14-32-pve | no P2P pair: two generations (Ampere + Turing), which CUDA refuses (`cudaDeviceCanAccessPeer` 0 both ways); `TNS` in `nvidia-smi topo -p2p`, from the generations or the two Haswell-EP sockets (the report cannot tell). Driver stack clean: module and parameter checks PASS, no AER, DMAR or init failure; its one Xid 31 came from the reporter's own forced peer write. | [#2 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/2) |
+| 4x RTX 3060 12 GB: three GA106 `10de:2504` (LHR), one GA104 `10de:2487` | ASUS PRIME B650-PLUS, Ryzen 5 9600 | all four behind one PEX8749 switch (PCIe 3.0) in the CPU's x16 slot, x8 each | 6.18.66-1-lts | **PASS**, the three GA106 pairs (opted in): 6.59 / 6.59 / 12.38-12.43 GB/s. The three GA104 + GA106 pairs not run: CUDA offers no peer access between two different chips (`cudaDeviceCanAccessPeer` 0 both ways), with no refusal from the driver ([below](#verdicts)). | [#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3) |
 
 ## Which chips
 
@@ -68,7 +72,7 @@ each chip a block of ids; the table is in `contrib/chips.sh`, checked against th
 | GA102: RTX 3080 10 GB and 20 GB (`10de:2206`), RTX 3080 12 GB (`220a`), RTX 3080 Ti (`2208`), RTX 3080 Ti 20GB (`2205`), RTX 3090 (`2204`), RTX 3090 Ti (`2203`) | the cards of Tested on, of the compatibility reports above and of the [P2P guide](https://github.com/Cinderella-Man/how-to-enable-p2p-on-nvidia-gpus)'s test rigs | **verified**, on by default |
 | GA102: every other card | RTX 3080 LHR (`2216`), RTX A4500-A6000, A10, A40 | on by default, untested: run the integrity test once and please report |
 | TU102, TU104, TU106, TU116, TU117 | RTX 20 series, GTX 16 series, Quadro RTX, T4 | opt-in, untested |
-| GA103, GA104, GA106, GA107 | RTX 3050-3070 Ti, RTX A2000, A4000 | opt-in, untested |
+| GA103, GA104, GA106, GA107 | RTX 3050-3070 Ti, RTX A2000, A4000 | opt-in; GA106 passed in one report (three RTX 3060 12 GB, [#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3)), the others untested |
 | AD102, AD103, AD104, AD106, AD107 | RTX 40 series, RTX 6000 Ada, L4, L40 | opt-in, untested |
 | GB202, GB203, GB205, GB206, GB207 | RTX 50 series, RTX PRO Blackwell | stock: NVIDIA's own driver offers BAR1 P2P; left as stock |
 | GA100, GH100, GB100 and later datacenter chips | A100, H100, B200 | not a target of this patch |
@@ -116,6 +120,15 @@ config: [driver-option.md](https://github.com/Cinderella-Man/geforce-bar1-resize
   between architectures, whatever the kernel driver says.
 - BAR1 smaller than VRAM.
 - A datacenter or unknown chip.
+
+CUDA also refuses two different chips of one architecture, but `p2p-check.sh --pairs` does not catch them: with the
+key set, such a pair shows as `opted in`, and the integrity test reports `NO_P2P` for it. In
+[#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3), three GA104 + GA106 pairs had `OK` in
+`nvidia-smi topo -p2p` and no refusal from the driver, but `cudaDeviceCanAccessPeer` 0 both ways. The P2P guide has a
+preload shim that makes CUDA see one chip
+([`chipid-shim`, step T5](https://github.com/Cinderella-Man/how-to-enable-p2p-on-nvidia-gpus/blob/main/docs/procedure.md#t5-cuda-and-the-integrity-test)),
+which you can try. In the guide it passed the integrity test with this driver on one Turing pair (TU104 + TU116); on
+Ampere chips it is untested.
 
 ### Professional and datacenter GA102 boards
 
@@ -404,7 +417,9 @@ The driver then repeats a rate-limited `... (P2P off)` line, as expected. `P2P_E
 
 ### Boot install
 
-Verified over boots on the tested platform and in most compatibility reports (#2, #3, #4, #5, #8, #10).
+Verified over boots on the tested platform and in most compatibility reports (#2, #3, #4, #5, #8, #10). #1 here
+boots the installer's file layout with its own BAR1 service as the loader, over two reboots; #3 here installs the
+build as a dkms package.
 
 ```sh
 sudo contrib/p2p-install.sh --yes    # for the running kernel only
@@ -477,7 +492,8 @@ meaning for this release, with a note.
 
 This is for:
 
-- a pair of Turing, Ampere (not GA102) or Ada cards, or a GA102 card paired with another Ampere chip;
+- a pair of Turing, Ampere (not GA102) or Ada cards, or a GA102 card paired with another Ampere chip (two different
+  chips: CUDA itself refuses them unless the shim of the note under Verdicts makes it see one chip);
 - steps 1-3 also for a GA102 pair that says "on by default, untested" (step 4 then only matters for a card with static
   BAR1).
 
@@ -724,9 +740,10 @@ With `nvcc` present it also compiles `p2p-integrity.cu` and runs its host-only `
 
 ## Not tested
 
-- GA102 cards without a report (on by default), the other chips (opt-in), PCIe switches, driver versions other than
-  615.71.09; Windows. Mixed GA102 pairs and more than two GPUs only in the compatibility reports above (#4, #10; four
-  and eight cards in #3 and #7).
+- GA102 cards without a report (on by default); the other chips (opt-in) except GA106, which has one report (#3 here);
+  PCIe switches except that report's PEX8749 (PCIe 3.0); driver versions other than 615.71.09; Windows. Mixed GA102
+  pairs and more than two GPUs only in the compatibility reports above (mixed: #4, #10; three cards: #1 here; four:
+  #3, #3 here; eight: #7).
 - GPU or root-port reset while peer windows are open; soaks longer than those above.
 
 ## Credits
