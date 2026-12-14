@@ -3,7 +3,8 @@
 # resolves each module to it), its options, BAR1, the chip of each card, the verdict for each pair, P2P as the driver
 # reports it, and the kernel log. Loads nothing and writes nothing.
 # Exit status = number of FAIL lines. A clean run ends in "SETUP OK, DATA NOT CHECKED": the driver offering P2P
-# (topo OK) is no proof that data arrives; only --integrity checks the data and ends in "ALL PASS".
+# (topo OK) is no proof that data arrives; only --integrity checks the data and ends in "ALL PASS". When the driver
+# refuses every pair by design, --integrity ends in "NO P2P ON THIS MACHINE" with exit status 1.
 #   --pairs       only the cards (chip, BAR1, VRAM, RMDynBar1P2PEnable) and the verdict for each pair: verified (on),
 #                 opted in (on), untested (run --integrity, then enable), off, stock, not supported (why). No root
 #                 needed; with GPUS empty, every NVIDIA display or 3D controller.
@@ -29,7 +30,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-FAILS=0
+FAILS=0 nop2p=
 pass() { echo "PASS $*"; }
 fail() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 want() { local p=$1 f=$2; shift 2; if "$@"; then pass "$p"; else fail "$f"; fi; }
@@ -228,14 +229,15 @@ if [ "$MODE" = integrity ]; then
   passed=() out=$(mktemp) || die "mktemp failed"
   # pairs that ran the test, skipped pairs (stock, unsupported) and pairs without peer access (NOT RUN): a run that
   # tests no pair at all must not end in ALL PASS
-  tested=0 skipped=0 notrun=0
+  tested=0 skipped=0 notrun=0 refused=0
   # a PASS is recorded only when the check above is clean (this build loaded, its options and parameters, topo),
   # and names the loaded build, so p2p-enable.sh can refuse a PASS from another driver.
   checked_fails=$FAILS nvsrc=$(srcv) nvver=$(cat /sys/module/nvidia/version 2>/dev/null)
   # shellcheck disable=SC2086  # GPUS is a list of addresses
   [ -z "$bin" ] || while read -r a b; do
     s=${VSTATE["$a $b"]}
-    case $s in stock | unsupported) echo "SKIP $a <-> $b: not tested (the pair is $s)"; skipped=$((skipped + 1)); continue ;; esac
+    case $s in stock | unsupported) echo "SKIP $a <-> $b: not tested (the pair is $s)"; skipped=$((skipped + 1))
+      if [ "$s" = unsupported ]; then refused=$((refused + 1)); fi; continue ;; esac
     ev0=$(events "$a" "$b")
     # the test sees only this pair (CUDA_VISIBLE_DEVICES by UUID; the UUIDs are never printed, the report stays
     # free of them), so CUDA does not query, and the driver does not refuse, pairs with other GPUs in the machine.
@@ -297,9 +299,17 @@ if [ "$MODE" = integrity ]; then
   done < <(pairs $GPUS)
   rm -f "$out"
   echo "integrity: $tested pair(s) tested, $skipped skipped, $notrun not run (no peer access)"
-  # a build failure above is already a FAIL line
-  [ -z "$bin" ] || [ "$tested" -gt 0 ] ||
-    fail "integrity: no pair was tested ($skipped skipped, $notrun not run), so nothing here shows that P2P works"
+  # a build failure above is already a FAIL line. Every pair refused by design (unsupported: an Intel client CPU's root
+  # ports, two CPU sockets, two architectures, ...) is no failure of this setup: no pair can get P2P on this machine,
+  # and the ending says so (NO P2P, exit status 1) instead of a FAIL that reads as a broken install.
+  if [ -n "$bin" ] && [ "$tested" = 0 ] && [ "$notrun" = 0 ] && [ "$refused" -gt 0 ] && [ "$refused" = "$skipped" ]; then
+    nop2p=1
+    echo "NO P2P integrity: nothing to test: the driver refuses every pair in this machine by design (\"not supported\"" \
+      "under == cards and pairs, above), so no pair gets P2P here and no data was moved"
+  else
+    [ -z "$bin" ] || [ "$tested" -gt 0 ] ||
+      fail "integrity: no pair was tested ($skipped skipped, $notrun not run), so nothing here shows that P2P works"
+  fi
   echo "== report"
   echo "This output is in $P2P_REPORT. Please attach it to a compatibility report: $REPORT_URL"
   echo "It has no serial numbers or GPU UUIDs; check paths and names in it before posting."
@@ -317,6 +327,10 @@ fi
 # ALL PASS only when the data was checked: without --integrity nothing above moved any data, so a clean run says so
 # instead (same exit status).
 if [ "$FAILS" != 0 ]; then echo "$FAILS FAIL line(s). Back to stock: $HERE/p2p-fallback.sh --yes --live"
+elif [ -n "${nop2p:-}" ]; then
+  echo "NO P2P ON THIS MACHINE: the setup checked clean, but the driver refuses every pair here (above), so this build" \
+    "gives these cards nothing over the stock driver. Back to stock: $HERE/p2p-fallback.sh --yes --live"
+  exit 1
 elif [ "$MODE" = integrity ]; then echo "ALL PASS"
 else echo "SETUP OK, DATA NOT CHECKED: nothing above moves data; $HERE/p2p-check.sh --integrity checks every byte"; fi
 exit "$FAILS"

@@ -598,7 +598,8 @@ c07() {
   sh_ p2p-check.sh --integrity
   check "unsupported pair: SKIP" out_has "^SKIP $A <-> $B: not tested \(the pair is unsupported\)\$"
   check "  the test did not run" eq "$(grep -c 'p2p-integrity stand-in' "$CDIR/out")" 0
-  check "  nothing tested: FAIL" out_has "^FAIL integrity: no pair was tested \(1 skipped, 0 not run\)"
+  check "  nothing tested, every pair refused by design: NO P2P, not a FAIL" \
+    eq "$(grep -c '^NO P2P ON THIS MACHINE: ' "$CDIR/out")/$(grep -c '^FAIL integrity: no pair was tested' "$CDIR/out")" "1/0"
   check "  no ALL PASS line" eq "$(grep -c '^ALL PASS$' "$CDIR/out")" 0
   check "  status 1" eq "$RC" 1
 }
@@ -1189,6 +1190,10 @@ c28() {
   sh_ p2p-check.sh --integrity
   check "--integrity: the refused pair is skipped, not run" out_has "^SKIP $A <-> $B: not tested \(the pair is unsupported\)\$"
   check "  the report's CPU line from /proc/cpuinfo" out_has "^CPU: 11th Gen Intel\(R\) Core\(TM\) i7-11700K @ 3.60GHz; board: "
+  # every pair refused by design (an outside report on a Core i9-10900KF said FAIL here): NO P2P, exit 1, no FAIL line
+  check "  every pair refused: NO P2P ON THIS MACHINE, exit status 1, no FAIL line" \
+    eq "$RC/$(grep -c '^NO P2P ON THIS MACHINE: the setup checked clean' "$CDIR/out")/$(grep -c '^FAIL ' "$CDIR/out")" "1/1/0"
+  check "  the integrity summary says why" out_has '^NO P2P integrity: nothing to test: the driver refuses every pair in this machine by design'
 }
 run_case 28-intel-client-cpu "pairs on two root ports of an Intel client CPU refused (TNS), not below one switch: verdict, check, --integrity" c28
 
