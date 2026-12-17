@@ -12,7 +12,8 @@ maintainers' machines and in compatibility reports (Tested on). For the other ch
 
 - Other GA102 cards get P2P by default but are untested.
 - Turing, the other Ampere chips and Ada are opt-in: you run the integrity test on your pair, then turn P2P on per card
-  (Opt-in for other chips). Of these, GA106 (RTX 3060 12 GB) has one passing report.
+  (Opt-in for other chips). Of these, GA106 and GA104 (both RTX 3060 12 GB) have passing reports, also paired with
+  each other through a chip shim (Verdicts).
 
 This is the 620.73.04 version. The last 615.71.09 version is commit
 [`b226eb0c`](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/tree/b226eb0cb299f1f8df6768789f7b89296b19175d) in
@@ -60,8 +61,10 @@ cases, every byte compared); the speeds are its copies one way A -> B / B -> A a
 | 3x RTX 3090 `10de:2204`, subsystem `1458:403b`, vBIOS `94.02.42.40.34` | Supermicro H12SSL-i, EPYC 7302 | CPU root ports of two root complexes (one card on one, two on the other), PCIe 4.0 x16 | 7.0.0-44 | **PASS**, all 3 pairs: 26.37-26.39 GB/s one way, 51.12-51.22 both ways. In the integrity test, kernel peer loads between the two root complexes took about 5.4x as long as stores. In llama.cpp tensor split over NCCL (`NCCL_P2P_LEVEL=PHB`), `NCCL_P2P_READ_ENABLE=1` cut prompt speed by 45 % (two runs each); generation speed stayed the same. | [#1 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/1) |
 | RTX 3070 `10de:2484` (GA104, `94.04.5E.00.01`) + Quadro RTX 4000 `10de:1eb1` (TU104GL, `90.04.62.00.05`) | Dell R730, 2x Xeon E5-2699 v3 | CPU root ports on two sockets (`SYS`) | 7.0.14-32-pve | no P2P pair: two generations (Ampere + Turing), which CUDA refuses (`cudaDeviceCanAccessPeer` 0 both ways); `TNS` in `nvidia-smi topo -p2p`, from the generations or the two Haswell-EP sockets (the report cannot tell). Driver stack clean: module and parameter checks PASS, no AER, DMAR or init failure; its one Xid 31 came from the reporter's own forced peer write. | [#2 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/2) |
 | 4x RTX 3060 12 GB: three GA106 `10de:2504` (LHR), one GA104 `10de:2487` | ASUS PRIME B650-PLUS, Ryzen 5 9600 | all four behind one PEX8749 switch (PCIe 3.0) in the CPU's x16 slot, x8 each | 6.18.66-1-lts | **PASS**, the three GA106 pairs (opted in): 6.59 / 6.59 / 12.38-12.43 GB/s. The three GA104 + GA106 pairs not run: CUDA offers no peer access between two different chips (`cudaDeviceCanAccessPeer` 0 both ways), with no refusal from the driver ([below](#verdicts)). | [#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3) |
+| 3x RTX 3060 12 GB: one GA106 `10de:2504`, two GA104 `10de:2487` | Gigabyte X570 UD, Ryzen 5 3600 | the GA106 and one GA104 behind the X570 chipset (PCIe 4.0 x4 each), one GA104 in the CPU's x16 slot (PCIe 4.0) | 7.3.8 | **PASS on 620.73.04**, all 3 pairs (opted in), the two GA106 + GA104 pairs with the chip shim ([below](#verdicts)): 6.45 / 6.45 / 6.45 GB/s between the two chipset cards, 6.59 / 6.59 / 12.73 with the CPU-slot card. Later two GA104s in the chipset slots passed without the shim. NCCL used P2P on all three links only with the shim and `NCCL_P2P_LEVEL=PHB`: a 16 MiB all-reduce 9.71 -> 7.59 ms. A 35B model ran in vLLM pipeline parallel across all three. | [#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3#issuecomment-7739457931) |
 | 3x RTX 3090 `10de:2204`, subsystem `1458:403b` (the machine of #1 here) | Supermicro H12SSL-i, EPYC 7302 | CPU root ports of two root complexes, PCIe 4.0 x16 | 7.0.0-48 | **PASS on 620.73.04**, all 3 pairs: 51.21-51.26 GB/s both ways; also after a cold boot with the BAR1 resize running before the driver | [#4 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/pull/4) (the port to 620.73.04) |
 | 3x RTX 3090 `10de:2204`: subsystem `1462:3881` (`94.02.42.00.2F`), two `3842:3987` (`94.02.26.48.15`) | Gigabyte X570 AORUS ULTRA, Ryzen 9 5900X | two on CPU root ports (PCIe 4.0 x8 each), one behind the X570 chipset (PCIe 4.0 x4) | 7.0.0-44 | **PASS on 615.71.09 and on 620.73.04**, all 3 pairs: 13.17 / 13.19 / 16.93 GB/s between the two x8 cards (615.71.09: 13.17 / 13.18 / 16.71), 6.60 / 6.60 / 12.76 with the chipset card (both versions) | this repository's maintainer (615.71.09 2026-11-30, 620.73.04 2026-12-10) |
+| 2x RTX 3060 12 GB, GA104 `10de:2487` (`94.04.71.00.AD`) | MSI B550-A PRO, Ryzen 5 3600 | one behind the B550 chipset (PCIe 3.0 x4), one in the CPU's x16 slot (PCIe 4.0) | 7.3.8 | **PASS on 620.73.04** (opted in): 3.28 / 2.70 / 5.21 GB/s, the chipset link's limit; NCCL chose P2P by itself. HyperQwen (vLLM) tensor parallel 2, P2P against host memory: +19.6 % tokens/s at 96 clients ([syv-ai/HyperQwen#575](https://github.com/syv-ai/HyperQwen/issues/575)) | [#5 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/5) |
 
 ## Which chips
 
@@ -79,7 +82,7 @@ each chip a block of ids; the table is in `contrib/chips.sh`, checked against th
 | GA102: RTX 3080 10 GB and 20 GB (`10de:2206`), RTX 3080 12 GB (`220a`), RTX 3080 Ti (`2208`), RTX 3080 Ti 20GB (`2205`), RTX 3090 (`2204`), RTX 3090 Ti (`2203`) | the cards of Tested on, of the compatibility reports above and of the [P2P guide](https://github.com/Cinderella-Man/how-to-enable-p2p-on-nvidia-gpus)'s test rigs | **verified**, on by default |
 | GA102: every other card | RTX 3080 LHR (`2216`), RTX A4500-A6000, A10, A40 | on by default, untested: run the integrity test once and please report |
 | TU102, TU104, TU106, TU116, TU117 | RTX 20 series, GTX 16 series, Quadro RTX, T4 | opt-in, untested |
-| GA103, GA104, GA106, GA107 | RTX 3050-3070 Ti, RTX A2000, A4000 | opt-in; GA106 passed in one report (three RTX 3060 12 GB, [#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3)), the others untested |
+| GA103, GA104, GA106, GA107 | RTX 3050-3070 Ti, RTX A2000, A4000 | opt-in; GA106 and GA104 (RTX 3060 12 GB) passed in reports ([#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3), [#5 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/5)), GA106 + GA104 with the chip shim ([Verdicts](#verdicts)); GA103 and GA107 untested |
 | AD102, AD103, AD104, AD106, AD107 | RTX 40 series, RTX 6000 Ada, L4, L40 | opt-in, untested |
 | GB202, GB203, GB205, GB206, GB207 | RTX 50 series, RTX PRO Blackwell | stock: NVIDIA's own driver offers BAR1 P2P; left as stock |
 | GA100, GH100, GB100 and later datacenter chips | A100, H100, B200 | not a target of this patch |
@@ -134,8 +137,10 @@ key set, such a pair shows as `opted in`, and the integrity test reports `NO_P2P
 `nvidia-smi topo -p2p` and no refusal from the driver, but `cudaDeviceCanAccessPeer` 0 both ways. The P2P guide has a
 preload shim that makes CUDA see one chip
 ([`chipid-shim`, step T5](https://github.com/Cinderella-Man/how-to-enable-p2p-on-nvidia-gpus/blob/main/docs/procedure.md#t5-cuda-and-the-integrity-test)),
-which you can try. In the guide it passed the integrity test with this driver on one Turing pair (TU104 + TU116); on
-Ampere chips it is untested.
+which you can try. In the guide it passed the integrity test with this driver on one Turing pair (TU104 + TU116), and
+in a report here on two GA106 + GA104 pairs: three RTX 3060 12 GB on an X570, `P2P_CHIP_IMPL_MAP=0x170:0x6:0x4` (the
+GA106 seen as a GA104), 264 of 264 cases on every pair ([#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3#issuecomment-7739457931)). It has to be loaded into every CUDA
+process, each NCCL rank included.
 
 ### Professional and datacenter GA102 boards
 
@@ -756,6 +761,8 @@ With `nvcc` present it also compiles `p2p-integrity.cu` and runs its host-only `
 ## NCCL and vLLM settings
 
 - For GPUs on separate CPU root ports set `NCCL_P2P_LEVEL=PHB` (or `SYS`); the log then shows `via P2P`, not `via SHM`.
+  The same for a chipset card with a CPU-slot card (`PHB` too): three RTX 3060s on an X570 needed it for P2P on every
+  link ([#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3#issuecomment-7739457931)).
   Compare first on a slow link: over PCIe 3.0 x4 (OCuLink) NCCL moved large messages faster through host memory than
   with P2P ([#4](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/4)).
 - vLLM's custom all-reduce needs P2P. On vLLM 0.31 it added 8-12 % single-stream decode at 8k and 128k with no prefill
@@ -772,13 +779,15 @@ With `nvcc` present it also compiles `p2p-integrity.cu` and runs its host-only `
   2.24 GB/s, back at 6.42 GB/s, and through host memory on the stock driver at 4.65 GB/s
   ([#10](https://github.com/noon-at-cgn/geforce-dynbar1-p2p/issues/10)). Compare `p2p-check.sh --integrity`'s
   bandwidth with host staging in both directions before relying on P2P there.
+- Two cards behind one chipset: on an X570 (two RTX 3060s at PCIe 4.0 x4 each) P2P passed at 6.45 GB/s each way,
+  and 6.45 GB/s in all both ways at once ([#3 here](https://github.com/Cinderella-Man/geforce-dynbar1-p2p/issues/3#issuecomment-7739457931)).
 
 ## Not tested
 
-- GA102 cards without a report (on by default); the other chips (opt-in) except GA106, which has one report (#3 here);
-  PCIe switches except that report's PEX8749 (PCIe 3.0); driver versions other than 615.71.09 and 620.73.04 (620.73.04
-  only in the two rows that name it); Windows. Mixed GA102 pairs and more than two GPUs only in the compatibility
-  reports above (mixed: #4, #10; three cards: #1 here, #4 here, the X570 row; four: #3, #3 here; eight: #7).
+- GA102 cards without a report (on by default); the other chips (opt-in) except GA106 and GA104 (#3 here, #5 here);
+  PCIe switches except the PEX8749 (PCIe 3.0) of #3 here; driver versions other than 615.71.09 and 620.73.04 (620.73.04
+  only in the rows that name it); Windows. Mixed GA102 pairs and more than two GPUs only in the compatibility
+  reports above (mixed: #4, #10; three cards: #1 here, #4 here, the two X570 rows; four: #3, #3 here; eight: #7).
 - GPU or root-port reset while peer windows are open; soaks longer than those above.
 
 ## Credits
