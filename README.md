@@ -649,8 +649,9 @@ This runs the read-only check, then for each pair in `GPUS` the CUDA program `co
 sudo contrib/p2p-check.sh --integrity [--max-mib N]
 ```
 
-The program is built from `p2p-integrity.cu` by `contrib/integrity/build.sh` on first use (`nvcc` from `NVCC`, `PATH`
-or `/usr/local/cuda*`). Run the test with nothing else on the GPUs and a way to reboot the machine (see Time limits
+The program is built from `p2p-integrity.cu` by `contrib/integrity/build.sh` on first use: `nvcc` from `NVCC`, else
+the newest of `PATH`'s and `/usr/local/cuda*`'s that the driver runs (its CUDA version in `nvidia-smi`). Under `sudo`,
+whose `PATH` drops `/usr/local/cuda/bin`, that still finds the toolkit there instead of an older `/usr/bin/nvcc`. Run the test with nothing else on the GPUs and a way to reboot the machine (see Time limits
 and hangs).
 
 ### Output and report
@@ -667,7 +668,10 @@ topology; no serial numbers or GPU UUIDs), goes to `/var/lib/geforce-dynbar1-p2p
 that file to the compatibility report. Check it for paths and names before posting.
 
 Each PASS is recorded in `/var/lib/geforce-dynbar1-p2p/integrity-pass` with the size and the number of cases.
-`p2p-enable.sh` accepts only a PASS of the full default run (`--max-mib` 4096 or more, 264 cases or more). That number
+`p2p-enable.sh` accepts only a PASS of the full default run (`--max-mib` 4096 or more, 264 cases or more), made with
+the build that boots, and not before that build was made (the time of `OUT`'s `nvidia.ko`, when `OUT` holds that
+build): the file keeps every PASS ever recorded on the machine, and a rebuild for another kernel has to pass again. It
+prints the PASS it counts, with its date and the partner card. That number
 is absolute: a card whose free memory cannot hold the 4 GiB size (6 GB cards, or a card in use) skips it and stays
 below 264 cases. It can be enabled only with `--skip-integrity`, after a PASS at the sizes it can hold.
 

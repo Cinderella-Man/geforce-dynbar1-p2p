@@ -123,6 +123,7 @@ case " $* " in
     printf 'FB Memory Usage\n    Total : %s MiB\n    Used : 1 MiB\nBAR1 Memory Usage\n    Total : %s MiB\n    Used : 2 MiB\n' \
       "$(get "$i" vram)" "$(get "$i" bar1)" ;;
   *" -q "*) [ -e "$S/$i" ] || exit 6; echo "    Product Architecture                  : $(get "$i" arch)" ;;
+  "  ") [ -e "$S/cuda" ] || exit 2; echo "| NVIDIA-SMI 620.73.04    Driver Version: 620.73.04    CUDA Version: $(cat "$S/cuda")     |" ;;
   *) exit 2 ;;
 esac
 EOF
@@ -625,8 +626,9 @@ run_case 07-check-integrity "p2p-check.sh --integrity: PASS record, report, FAIL
 run_case 17-integrity-third-card "--integrity with a third, unpairable GPU" c17
 
 gbr_conf() { printf '%s\n' "$@" >"$FAKE/etc/geforce-bar1-resize.conf"; }
-# pass_rec A B [max-mib] [cases] [srcversion]: an integrity PASS record of the pair (default: the full size, this build)
-pass_rec() { mkdir -p "$FAKE/var/lib/geforce-dynbar1-p2p"; echo "2026-11-01T00:00:00Z PASS $1 10de:2482/10de:146d $2 x nvidia ${5:-SRC-nvidia} version 620.73.04 max-mib ${3:-4096} cases ${4:-264}" >>"$FAKE/var/lib/geforce-dynbar1-p2p/integrity-pass"; }
+# pass_rec A B [max-mib] [cases] [srcversion] [time]: an integrity PASS record of the pair (default: the full size, this
+# build, now)
+pass_rec() { mkdir -p "$FAKE/var/lib/geforce-dynbar1-p2p"; echo "${6:-$(date -u +%Y-%m-%dT%H:%M:%SZ)} PASS $1 10de:2482/10de:146d $2 x nvidia ${5:-SRC-nvidia} version 620.73.04 max-mib ${3:-4096} cases ${4:-264}" >>"$FAKE/var/lib/geforce-dynbar1-p2p/integrity-pass"; }
 c08() {
   card $A 2482; card $B 2482; card $C 2206
   fake_build
@@ -643,8 +645,15 @@ c08() {
   sh_ p2p-enable.sh --yes $A
   check "a PASS of a short run (--max-mib 64, too few cases) or of another nvidia build does not count" out_has "^ABORT: $A .*no full --integrity PASS recorded"
   check "names the build that boots" out_has "^build that boots: .*/out/nvidia.ko \(srcversion SRC-nvidia\)"
+  check "names when it was built" out_has "^built: 20[0-9-]+T[0-9:]+Z \(.*/out/nvidia.ko\); a PASS from before then does not count\$"
+  pass_rec $A $B 4096 264 SRC-nvidia 2026-11-01T00:00:00Z
+  sh_ p2p-enable.sh --yes $A
+  check "a full PASS of this build from before it was built (an older build, same sources) does not count" \
+    out_has "^  The newest PASS that would count is from 2026-11-01T00:00:00Z, before this build \(20[0-9-]+T[0-9:]+Z\): run the test again\.\$"
+  check "  config untouched" eq "$(grep -c RMDynBar1P2PEnable "$FAKE/etc/geforce-bar1-resize.conf")" 0
   pass_rec $A $B
   sh_ p2p-enable.sh --dry-run $A
+  check "the PASS that counts, with its date and partner" out_has "^$A: integrity PASS of 20[0-9-]+T[0-9:]+Z \(with $B\) counts\$"
   check "dry run: plan shows the address entry copied from vendor:device" out_has "^\+  \[$A\]=\"ids=10de:2482/10de:146d size=32G keys=RMDynBar1P2PEnable=1;\"\$"
   check "dry run: nothing written" eq "$(grep -c RMDynBar1P2PEnable "$FAKE/etc/geforce-bar1-resize.conf")" 0
   sh_ p2p-enable.sh --yes $A
@@ -1402,6 +1411,28 @@ EOF
   sed 's/^/  | /' "$CDIR/out" >>"$LOG"
   check "no nvcc: status 2" eq "$RC" 2
   check "no nvcc: says what to install" out_has '^nvcc not found: install the CUDA toolkit'
+  # without NVCC: the newest toolkit the driver runs, also in /usr/local/cuda* when PATH has an older one (sudo)
+  mkdir -p "$CDIR/old/bin" "$FAKE/smi"
+  for v in old/bin:12.4 cuda-13.5/bin:13.5 cuda-13.9/bin:13.9; do
+    d=${v%%:*}; case $d in old/*) d=$CDIR/$d ;; *) d=$FAKE/usr/local/$d; mkdir -p "$d" ;; esac
+    sed "s/release 99.0, V99.0.0/release ${v##*:}, V${v##*:}.1/" "$CDIR/nv/bin/nvcc" >"$d/nvcc"; chmod 755 "$d/nvcc"
+  done
+  ln -sfn cuda-13.5 "$FAKE/usr/local/cuda"
+  echo 13.5 >"$FAKE/smi/cuda"
+  echo "\$ build.sh (nvcc 12.4 on PATH, 13.5 and 13.9 in /usr/local, driver CUDA 13.5)" >>"$LOG"
+  env -u NVCC PATH="$CDIR/old/bin:$BIN:/usr/bin:/bin" "$SRC/contrib/integrity/build.sh" "$CDIR/y" >"$CDIR/out" 2>&1; RC=$?
+  sed 's/^/  | /' "$CDIR/out" >>"$LOG"
+  check "toolkits: status 0" eq "$RC" 0
+  check "toolkits: /usr/local/cuda's 13.5 chosen over PATH's 12.4" out_has "release 13.5, V13.5.1 \($FAKE/usr/local/cuda/bin/nvcc\)\$"
+  check "toolkits: 13.9 skipped, newer than the driver" out_has '^  skipped: newer than the driver.s CUDA 13.5'
+  check "toolkits: the link and its target counted once" eq "$(grep -c 'cuda-13.5/bin/nvcc' "$CDIR/out")" 0
+  echo 12.2 >"$FAKE/smi/cuda"
+  echo "\$ build.sh (driver CUDA 12.2: every nvcc too new)" >>"$LOG"
+  env -u NVCC PATH="$CDIR/old/bin:$BIN:/usr/bin:/bin" "$SRC/contrib/integrity/build.sh" "$CDIR/z" >"$CDIR/out" 2>&1; RC=$?
+  sed 's/^/  | /' "$CDIR/out" >>"$LOG"
+  check "all too new: status 2" eq "$RC" 2
+  check "all too new: says so" out_has '^every nvcc found is newer than the driver.s CUDA'
+  rm -f "$FAKE/smi/cuda"
 }
 run_case 11-build-script "integrity/build.sh: nvcc detection, architectures, no nvcc" c11
 

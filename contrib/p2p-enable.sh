@@ -7,8 +7,10 @@
 # - Any card without RMForceStaticBar1=0 in what modprobe reads (geforce-bar1-resize sets it by default only for cards
 #   it enlarges through 0x610; a card that only needed a resize, or whose BAR1 was already large, keeps static BAR1):
 #   driver_option=on, which dynamic BAR1 P2P needs. GeForce Blackwell stays stock (static BAR1, NVIDIA's own P2P).
-# - Each card needs an --integrity PASS recorded for it (address and ids) in /var/lib/geforce-dynbar1-p2p/integrity-pass;
-#   --skip-integrity enables without one, at your own risk.
+# - Each card needs an --integrity PASS recorded for it (address and ids) in /var/lib/geforce-dynbar1-p2p/integrity-pass,
+#   made with the nvidia build that boots and, when OUT holds that build, after OUT's nvidia.ko was built: the file keeps
+#   every PASS ever recorded on the machine, and a rebuild (another kernel, another compiler) has to pass again. The
+#   PASS that counts is printed with its date. --skip-integrity enables without one, at your own risk.
 # - --undo removes RMDynBar1P2PEnable from the card's keys= again: back to the default, off for opt-in chips. A
 #   driver_option=on stays (it only keeps VRAM fully host-visible); remove it from the entry by hand if you want.
 # - The card's entry: the CARD[] entry geforce-bar1-resize uses for it now (the address entry if its ids= match, else
@@ -83,13 +85,16 @@ tracked() { grep -qxF "$1 $2" "$ENABLED_FILE" 2>/dev/null; }
 # one_line <count> <regex>: the address entry is a single line CARD[a]="..." or [a]="..." (count = matching lines).
 one_line() { [ "$1" = 1 ] && grep -qE "$2\"[^\"]*\"[[:space:]]*\$" "$TMP/conf"; }
 # pass_for <address> <ids>: PASS_FILE has a full-size integrity PASS for the card (any partner) made with the nvidia
-# build that will boot (srcversion BOOT_SRC).
+# build that will boot (srcversion BOOT_SRC) and not before that build (BUILD_TIME, when known). Prints the newest such
+# PASS's time and partner; without one, "old TIME" when a PASS older than the build would have counted.
 pass_for() {
-  awk -v g="$1" -v i="$2" -v mm="$GATE_MAXMIB" -v mc="$GATE_CASES" -v sv="$BOOT_SRC" '
+  awk -v g="$1" -v i="$2" -v mm="$GATE_MAXMIB" -v mc="$GATE_CASES" -v sv="$BOOT_SRC" -v bt="$BUILD_TIME" '
     $2 != "PASS" || !(($3 == g && $4 == i) || ($5 == g && $6 == i)) { next }
     { m = 0; c = 0; s = ""; for (k = 7; k < NF; k++) { if ($k == "max-mib") m = $(k + 1); if ($k == "cases") c = $(k + 1); if ($k == "nvidia") s = $(k + 1) } }
-    m + 0 >= mm && c + 0 >= mc && s == sv { f = 1 }
-    END { exit !f }' "$PASS_FILE" 2>/dev/null
+    !(m + 0 >= mm && c + 0 >= mc && s == sv) { next }
+    bt == "" || $1 >= bt { ok = $1 " (with " ($3 == g ? $5 : $3) ")"; next }
+    { old = $1 }
+    END { if (ok != "") print ok; else if (old != "") print "old " old; exit ok == "" }' "$PASS_FILE" 2>/dev/null
 }
 
 echo "== preflight (read-only)"
@@ -100,7 +105,7 @@ GBR=$(command -v geforce-bar1-resize || echo /usr/local/sbin/geforce-bar1-resize
 bash -n "$GBR_CONF" || die "$GBR_CONF has a syntax error"
 boot=$(boot_pd)
 # The nvidia build that boots: the boot install (p2p-install.sh), else the build in OUT that it will install.
-BOOT_SRC='' BOOT_FROM=''
+BOOT_SRC='' BOOT_FROM='' BUILD_TIME=''
 if [ "$UNDO" = 0 ] && ! has_flag --skip-integrity; then
   if [ -d "$DEST" ] && f=$(ko_in "$DEST" nvidia) && [ -n "$f" ]; then BOOT_FROM=$f
   elif [ -n "$OUT" ] && [ -f "$OUT/nvidia.ko" ]; then BOOT_FROM=$OUT/nvidia.ko
@@ -108,6 +113,11 @@ if [ "$UNDO" = 0 ] && ! has_flag --skip-integrity; then
   fi
   BOOT_SRC=$(modinfo -F srcversion "$BOOT_FROM") && [ -n "$BOOT_SRC" ] || die "no srcversion in $BOOT_FROM"
   echo "build that boots: $BOOT_FROM (srcversion $BOOT_SRC); only an integrity PASS made with it counts"
+  # When it was built: OUT's nvidia.ko if that is the same build (the boot install's copy is as new as the install).
+  if [ -n "$OUT" ] && [ -f "$OUT/nvidia.ko" ] && [ "$(modinfo -F srcversion "$OUT/nvidia.ko" 2>/dev/null)" = "$BOOT_SRC" ]; then
+    BUILD_TIME=$(date -u -r "$OUT/nvidia.ko" +%Y-%m-%dT%H:%M:%SZ)
+    echo "built: $BUILD_TIME ($OUT/nvidia.ko); a PASS from before then does not count"
+  fi
 fi
 TMP=$(mktemp -d) || die "mktemp failed"
 trap 'rm -rf "$TMP"' EXIT
@@ -141,12 +151,19 @@ for g in "${cards[@]}"; do
   if [ "$UNDO" = 0 ] && bar=$(bar1_mib "$g") && vr=$(vram_mib "$g") && [ -n "$vr" ] && [ "$bar" -lt "$vr" ]; then
     die "$g: BAR1 $bar MiB is smaller than its $vr MiB of VRAM; geforce-bar1-resize has to enlarge it first"
   fi
-  if [ "$UNDO" = 0 ] && ! has_flag --skip-integrity && ! pass_for "$g" "$C_IDS"; then
-    die "$g ($C_CHIP, $C_IDS): no full --integrity PASS recorded in $PASS_FILE (needed: --max-mib $GATE_MAXMIB or more,
-  at least $GATE_CASES cases, made with the nvidia build that boots, srcversion $BOOT_SRC; a shorter run or another
-  build does not count). Trial load with the key (nothing persisted):
+  if [ "$UNDO" = 0 ] && ! has_flag --skip-integrity; then
+    if pt=$(pass_for "$g" "$C_IDS"); then
+      echo "$g: integrity PASS of $pt counts"
+    else
+      older=''; [[ $pt != old\ * ]] || older="
+  The newest PASS that would count is from ${pt#old }, before this build ($BUILD_TIME): run the test again."
+      die "$g ($C_CHIP, $C_IDS): no full --integrity PASS recorded in $PASS_FILE (needed: --max-mib $GATE_MAXMIB or more,
+  at least $GATE_CASES cases, made with the nvidia build that boots, srcversion $BOOT_SRC${BUILD_TIME:+, after $BUILD_TIME};
+  a shorter run, another build or an older PASS does not count).$older
+  Trial load with the key (nothing persisted):
   sudo env P2P_ENABLE=1 $HERE/p2p-load.sh --yes
 then: sudo $HERE/p2p-check.sh --integrity   (README, Opt-in). --skip-integrity enables without it, at your own risk."
+    fi
   fi
   ent=$(entry_of "$TMP/conf" "$g" "$C_IDS")
   old=${ent#*$'\t'}; [ -n "$ent" ] || old=""
